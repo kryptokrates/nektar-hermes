@@ -1,4 +1,4 @@
-"""Nektar v0.5.5 Robot Judge synchronous fail-closed pre_tool_call plugin for Hermes Agent.
+"""Nektar v0.6.1 Robot Judge synchronous fail-closed pre_tool_call + Sovereign MemoryProvider plugin for Hermes Agent.
 
 Thin plug adapter — zero policy logic lives here. Every tool invocation is gated synchronously by the
 local pure-Go `nektar gate -client hermes` binary using the agent's self-custodied out-of-workspace
@@ -16,6 +16,7 @@ Security invariants:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
@@ -24,6 +25,20 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Any, Optional
+
+try:
+    from .memory_provider import NektarMemoryProvider
+except ImportError:
+    try:
+        from memory_provider import NektarMemoryProvider  # type: ignore[no-redef]
+    except ImportError:
+        _mp_spec = importlib.util.spec_from_file_location(
+            "nektar_hermes_memory_provider", Path(__file__).resolve().parent / "memory_provider.py"
+        )
+        assert _mp_spec and _mp_spec.loader
+        _mp_mod = importlib.util.module_from_spec(_mp_spec)
+        _mp_spec.loader.exec_module(_mp_mod)
+        NektarMemoryProvider = _mp_mod.NektarMemoryProvider  # type: ignore[misc]
 
 log = logging.getLogger("nektar-hermes")
 
@@ -214,6 +229,8 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
 
 
 def register(ctx: Any) -> None:
-    """Hermes Agent plugin entrypoint."""
+    """Hermes Agent plugin entrypoint (fail-closed pre_tool_call gate + Sovereign MemoryProvider)."""
     ctx.register_hook("pre_tool_call", on_pre_tool_call)
-    log.info("nektar-hermes v0.5.5 registered synchronous fail-closed pre_tool_call hook")
+    if hasattr(ctx, "register_memory_provider"):
+        ctx.register_memory_provider(NektarMemoryProvider())
+    log.info("nektar-hermes v0.6.1 registered synchronous fail-closed pre_tool_call hook + NektarMemoryProvider")

@@ -22,6 +22,7 @@ jobs:
       - name: Run Python pre_tool_call fail-closed unit tests & JS installer syntax check
         run: |
           python3 -m unittest -v test_nektar_hermes.py
+          python3 -m unittest -v tests/test_memory_provider.py
           node --check install.mjs
           grep -q '^name: nektar$' plugin.yaml
           grep -q 'pre_tool_call' plugin.yaml
