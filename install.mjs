@@ -4,9 +4,10 @@
 //
 // Usage: node install.mjs [path-to-nektar-bin] [path-to-nektar-memory-bin]
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
 const hermes = (args) => spawnSync('hermes', args, { env, stdio: 'inherit' })
@@ -52,6 +53,19 @@ if (memoryBin) {
 
 const winHermesHome = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'hermes') : ''
 const hermesHome = process.env.HERMES_HOME || (winHermesHome && existsSync(winHermesHome) ? winHermesHome : join(homedir(), '.hermes'))
+
+// Sync latest plugin files into <hermesHome>/plugins/nektar and clear __pycache__ so upgrades never run stale code.
+const srcDir = dirname(fileURLToPath(import.meta.url))
+const pluginDest = join(hermesHome, 'plugins', 'nektar')
+mkdirSync(pluginDest, { recursive: true })
+for (const file of ['__init__.py', 'memory_provider.py', 'plugin.yaml']) {
+  const srcFile = join(srcDir, file)
+  if (existsSync(srcFile)) {
+    copyFileSync(srcFile, join(pluginDest, file))
+  }
+}
+rmSync(join(pluginDest, '__pycache__'), { recursive: true, force: true })
+
 const cfgPath = join(hermesHome, 'nektar.json')
 if (!existsSync(cfgPath)) {
   mkdirSync(hermesHome, { recursive: true })
@@ -64,6 +78,13 @@ if (!existsSync(cfgPath)) {
     timeout_s: 10,
   }, null, 2) + '\n', { mode: 0o600 })
   console.log(`Wrote starter gate config -> ${cfgPath}`)
+}
+
+// Automatically restart a running Hermes gateway daemon so updated plugin code loads immediately.
+const gwStatus = spawnSync('hermes', ['gateway', 'status'], { env, encoding: 'utf-8' })
+if (gwStatus.status === 0 && /Gateway is running/i.test((gwStatus.stdout || '') + (gwStatus.stderr || ''))) {
+  console.log('Restarting running Hermes gateway so updated nektar plugin loads cleanly...')
+  hermes(['gateway', 'restart'])
 }
 
 console.log('\nNext steps:')

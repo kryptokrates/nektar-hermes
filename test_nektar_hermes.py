@@ -147,6 +147,29 @@ class TestNektarHermesPlugin(unittest.TestCase):
             self.assertEqual(verdict["action"], "block")
             self.assertIn("FAIL-CLOSED", verdict["message"])
 
+    def test_config_reload_takes_effect_immediately_without_gateway_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as dyn_home:
+            missing_cred = Path(dyn_home) / "hermes.cred.json"
+            cfg_path = Path(dyn_home) / "nektar.json"
+            cfg_path.write_text(
+                json.dumps({"nektar_bin": str(self.fake_bin), "credential": str(missing_cred), "gate_armed": True}),
+                encoding="utf-8",
+            )
+            env_clean = {k: v for k, v in os.environ.items() if k not in ("NEKTAR_CREDENTIAL", "NEKTAR_GATE_ARMED", "NEKTAR_GATE_STRICT")}
+            env_clean["HERMES_HOME"] = dyn_home
+            with mock.patch.dict(os.environ, env_clean, clear=True):
+                v_armed = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "echo 1"})
+                self.assertIsNotNone(v_armed)
+                assert v_armed is not None
+                self.assertEqual(v_armed["action"], "block")
+                # Operator explicitly disarms in nektar.json -> takes effect immediately on next call
+                cfg_path.write_text(
+                    json.dumps({"nektar_bin": str(self.fake_bin), "credential": str(missing_cred), "gate_armed": False}),
+                    encoding="utf-8",
+                )
+                v_disarmed = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "echo 1"})
+                self.assertIsNone(v_disarmed)
+
 
 if __name__ == "__main__":
     unittest.main()
