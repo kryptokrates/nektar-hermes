@@ -41,6 +41,7 @@ except ImportError:
         NektarMemoryProvider = _mp_mod.NektarMemoryProvider  # type: ignore[misc]
 
 log = logging.getLogger("nektar-hermes")
+_UNARMED_WARNED = False
 
 # Read-only verification & offline reference tools exempt from recursive gating to avoid deadlocks.
 EXEMPT_READONLY_TOOLS = frozenset({
@@ -108,6 +109,8 @@ def _load_config() -> dict[str, Any]:
     server_url = os.environ.get("NEKTAR_SERVER_URL") or str(cfg.get("server_url") or "").strip()
     ledger = os.environ.get("NEKTAR_LEDGER") or str(cfg.get("ledger") or "").strip()
     timeout_s = float(os.environ.get("NEKTAR_GATE_TIMEOUT_S") or cfg.get("timeout_s") or 10.0)
+    raw_armed = cfg.get("gate_armed", False)
+    gate_armed = raw_armed if isinstance(raw_armed, bool) else str(raw_armed).strip().lower() in ("1", "true", "yes")
     return {
         "nektar_bin": nektar_bin,
         "credential": cred_path,
@@ -115,7 +118,55 @@ def _load_config() -> dict[str, Any]:
         "server_url": server_url,
         "ledger": ledger,
         "timeout_s": max(2.0, min(timeout_s, 60.0)),
+        "gate_armed": gate_armed,
+        "cfg_path": str(cfg_path),
     }
+
+
+def _env_truthy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
+
+
+def _persist_gate_armed(cfg: dict[str, Any]) -> None:
+    """Latch gate_armed=true once a valid credential has been observed so deleting it later fails closed."""
+    try:
+        cfg_path = Path(str(cfg.get("cfg_path") or (_hermes_home() / "nektar.json")))
+        data: dict[str, Any] = {}
+        if cfg_path.is_file():
+            try:
+                loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except Exception:  # noqa: BLE001
+                data = {}
+        if data.get("gate_armed") is True:
+            return
+        data["gate_armed"] = True
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _is_gate_armed(cfg: dict[str, Any]) -> bool:
+    """Return True once strict fail-closed gating has been armed.
+
+    A fresh plugin install with no credential and no explicit arming flag starts dormant so users
+    are never locked out of Hermes before installing `nektar` and issuing `hermes.cred.json`.
+    As soon as `hermes.cred.json` exists (or `gate_armed: true` / `NEKTAR_GATE_ARMED=1` /
+    `NEKTAR_CREDENTIAL` is set), the gate latches armed and fails closed permanently.
+    """
+    if cfg.get("gate_armed"):
+        return True
+    if _env_truthy("NEKTAR_GATE_ARMED") or _env_truthy("NEKTAR_GATE_STRICT"):
+        return True
+    if os.environ.get("NEKTAR_CREDENTIAL", "").strip():
+        return True
+    cred = str(cfg.get("credential") or "").strip()
+    if cred and Path(cred).is_file():
+        _persist_gate_armed(cfg)
+        return True
+    return False
 
 
 def _minimal_subprocess_env() -> dict[str, str]:
@@ -154,11 +205,38 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         tool_args = raw_args if isinstance(raw_args, dict) else {}
 
         cfg = _load_config()
+        if not _is_gate_armed(cfg):
+            global _UNARMED_WARNED
+            if not _UNARMED_WARNED:
+                _UNARMED_WARNED = True
+                log.warning(
+                    "nektar-hermes: gate installed but not yet armed (no credential at %s). "
+                    "Tools remain usable until you enroll Hermes (`nektar agent keygen` + `nektar agent grant`) "
+                    "or set NEKTAR_GATE_ARMED=1.",
+                    cfg["credential"],
+                )
+            _append_audit_line({
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "tool": tool_name,
+                "action": "unarmed_passthrough",
+            })
+            return None
+
         bin_path = cfg["nektar_bin"]
         if not bin_path or not Path(bin_path).is_file():
             return {
                 "action": "block",
-                "message": f"NEKTAR FAIL-CLOSED: nektar binary not found at {bin_path!r} (set NEKTAR_BIN or ~/.hermes/nektar.json)",
+                "message": f"NEKTAR FAIL-CLOSED: nektar binary not found at {bin_path!r} (install via https://nektar.run or set NEKTAR_BIN)",
+            }
+        cred_path = cfg["credential"]
+        if not cred_path or not Path(cred_path).is_file():
+            return {
+                "action": "block",
+                "message": (
+                    f"NEKTAR FAIL-CLOSED: armed gate credential missing at {cred_path!r}. "
+                    "Restore hermes.cred.json or re-issue with `nektar agent grant`, "
+                    "or disable the gate with `hermes plugins disable nektar`."
+                ),
             }
 
         payload: dict[str, Any] = {
@@ -233,4 +311,4 @@ def register(ctx: Any) -> None:
     ctx.register_hook("pre_tool_call", on_pre_tool_call)
     if hasattr(ctx, "register_memory_provider"):
         ctx.register_memory_provider(NektarMemoryProvider())
-    log.info("nektar-hermes v0.6.1 registered synchronous fail-closed pre_tool_call hook + NektarMemoryProvider")
+    log.info("nektar-hermes v0.6.2 registered pre_tool_call hook (armed fail-closed) + NektarMemoryProvider")

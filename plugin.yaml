@@ -1,5 +1,5 @@
 name: nektar
-version: 0.6.1
+version: 0.6.2
 manifest_version: 2
 description: "Nektar v0.6.1 Robot Judge & Sovereign MemoryProvider for Hermes — synchronous fail-closed pre_tool_call gate, 2-of-2 BSV Spend Vaults, Judge-gated Just-in-Time bsecret:// Doors, Owner-only verbatim logs, PreCompact ::PROGRESS survival, and unified Console."
 author: kryptokrates

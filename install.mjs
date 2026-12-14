@@ -60,6 +60,7 @@ if (!existsSync(cfgPath)) {
     nektar_bin: nektarBin,
     credential: credPath,
     mode: 'strict',
+    gate_armed: existsSync(credPath),
     timeout_s: 10,
   }, null, 2) + '\n', { mode: 0o600 })
   console.log(`Wrote starter gate config -> ${cfgPath}`)

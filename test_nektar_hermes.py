@@ -19,12 +19,14 @@ class TestNektarHermesPlugin(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.fake_bin = Path(self.tmp.name) / "nektar.exe"
         self.fake_bin.write_text("stub", encoding="utf-8")
+        self.fake_cred = Path(self.tmp.name) / "hermes.cred.json"
+        self.fake_cred.write_text('{"version":1}', encoding="utf-8")
         self.env_patch = mock.patch.dict(
             os.environ,
             {
                 "HERMES_HOME": self.tmp.name,
                 "NEKTAR_BIN": str(self.fake_bin),
-                "NEKTAR_CREDENTIAL": str(Path(self.tmp.name) / "hermes.cred.json"),
+                "NEKTAR_CREDENTIAL": str(self.fake_cred),
                 "NEKTAR_GATE_MODE": "strict",
                 "OPENAI_API_KEY": "sk-secret-must-not-leak",
                 "ANTHROPIC_API_KEY": "sk-ant-must-not-leak",
@@ -90,6 +92,60 @@ class TestNektarHermesPlugin(unittest.TestCase):
     def test_exempt_readonly_tools_pass_without_recursion(self) -> None:
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="ilang", args={"action": "runtime"}))
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="verify", args={"token": "nektarr1.abc"}))
+
+    def test_fresh_unarmed_install_does_not_brick_hermes(self) -> None:
+        with tempfile.TemporaryDirectory() as fresh_home:
+            missing_cred = Path(fresh_home) / "never-enrolled.cred.json"
+            (Path(fresh_home) / "nektar.json").write_text(
+                json.dumps({"nektar_bin": str(self.fake_bin), "credential": str(missing_cred), "gate_armed": False}),
+                encoding="utf-8",
+            )
+            env_clean = {k: v for k, v in os.environ.items() if k not in ("NEKTAR_CREDENTIAL", "NEKTAR_GATE_ARMED", "NEKTAR_GATE_STRICT")}
+            env_clean["HERMES_HOME"] = fresh_home
+            with mock.patch.dict(os.environ, env_clean, clear=True):
+                verdict = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "echo hi"})
+            self.assertIsNone(verdict)
+
+    def test_armed_gate_fails_closed_even_if_credential_deleted(self) -> None:
+        with tempfile.TemporaryDirectory() as armed_home:
+            deleted_cred = Path(armed_home) / "deleted.cred.json"
+            (Path(armed_home) / "nektar.json").write_text(
+                json.dumps({"nektar_bin": str(self.fake_bin), "credential": str(deleted_cred), "gate_armed": True}),
+                encoding="utf-8",
+            )
+            env_clean = {k: v for k, v in os.environ.items() if k not in ("NEKTAR_CREDENTIAL", "NEKTAR_GATE_ARMED", "NEKTAR_GATE_STRICT")}
+            env_clean["HERMES_HOME"] = armed_home
+            with mock.patch.dict(os.environ, env_clean, clear=True):
+                verdict = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "echo hi"})
+            self.assertIsNotNone(verdict)
+            assert verdict is not None
+            self.assertEqual(verdict["action"], "block")
+            self.assertIn("FAIL-CLOSED", verdict["message"])
+
+    def test_existing_credential_auto_arms_and_persists_latch(self) -> None:
+        with tempfile.TemporaryDirectory() as latch_home:
+            cred = Path(latch_home) / "hermes.cred.json"
+            cred.write_text('{"version":1}', encoding="utf-8")
+            cfg_path = Path(latch_home) / "nektar.json"
+            cfg_path.write_text(
+                json.dumps({"nektar_bin": str(self.fake_bin), "credential": str(cred), "gate_armed": False}),
+                encoding="utf-8",
+            )
+            env_clean = {k: v for k, v in os.environ.items() if k not in ("NEKTAR_CREDENTIAL", "NEKTAR_GATE_ARMED", "NEKTAR_GATE_STRICT")}
+            env_clean["HERMES_HOME"] = latch_home
+            fake_res = mock.Mock(returncode=0, stdout=json.dumps({"action": "allow"}), stderr="")
+            with mock.patch.dict(os.environ, env_clean, clear=True):
+                with mock.patch.object(MOD.subprocess, "run", return_value=fake_res):
+                    self.assertIsNone(MOD.on_pre_tool_call(tool_name="terminal", args={"command": "git status"}))
+                # Latch must now be persisted as gate_armed=true
+                self.assertTrue(json.loads(cfg_path.read_text(encoding="utf-8")).get("gate_armed"))
+                # Deleting the credential afterward MUST fail closed!
+                cred.unlink()
+                verdict = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "git status"})
+            self.assertIsNotNone(verdict)
+            assert verdict is not None
+            self.assertEqual(verdict["action"], "block")
+            self.assertIn("FAIL-CLOSED", verdict["message"])
 
 
 if __name__ == "__main__":
