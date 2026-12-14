@@ -1,27 +1,72 @@
-// nektar-hermes install hook — registers the nektar MCP server with Hermes
-// via `hermes mcp add` (the path that actually works — the mcp_servers YAML
-// block is ignored by `hermes mcp` on v0.10.x).
-// Usage: node install.mjs [path-to-bin.js]   (or NEKTAR_BIN / NEKTAR_IMAGE)
+// nektar-hermes v0.6.0 installer — registers local pure-Go `nektar` (Robot Judge 5-tool MCP)
+// and optional local `nektar-memory` (6-tool encrypted Git Markdown + 100% offline MIT iLang MCP)
+// with Hermes via `hermes mcp add`. Zero central servers (no mcp.ilang.ai, no cloud APIs).
+//
+// Usage: node install.mjs [path-to-nektar-bin] [path-to-nektar-memory-bin]
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 
-const env = { ...process.env, PYTHONIOENCODING: 'utf-8' }
+const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
 const hermes = (args) => spawnSync('hermes', args, { env, stdio: 'inherit' })
 
-const bin = process.argv[2] ?? process.env.NEKTAR_BIN
-const args = bin && existsSync(bin)
-  ? ['mcp', 'add', 'nektar', '--command', process.execPath, '--args', bin]
-  : ['mcp', 'add', 'nektar', '--command', 'docker', '--args', 'run', '-i', '--rm',
-     '-e', 'NEKTAR_NETWORK', '-e', 'NEKTAR_DATA_DIR', '-e', 'NEKTAR_OVERLAY_URL',
-     '-e', 'NEKTAR_KEY_PASSPHRASE', process.env.NEKTAR_IMAGE ?? 'ghcr.io/kryptokrates/nektar:latest']
-
-console.log(`registering nektar MCP → ${bin ? 'local bin.js' : 'docker image'}`)
-const r = hermes(args) // prompts "Enable all N tools? [Y/n/select]" — hermes mcp add accepts piped Y
-if (r.status !== 0) {
-  console.log('\nif it prompted for confirmation, re-run with: echo Y | node install.mjs' + (bin ? ` ${bin}` : ''))
-  process.exit(r.status ?? 1)
+function findBin(arg, envKey, fallbackNames) {
+  const explicit = arg || process.env[envKey]
+  if (explicit && existsSync(explicit)) return resolve(explicit)
+  for (const p of fallbackNames) {
+    if (existsSync(p)) return resolve(p)
+  }
+  return ''
 }
-console.log('\nnektar registered — verify: hermes mcp list')
-console.log('go live: hermes mcp add sets env per-server; market needs NEKTAR_OVERLAY_URL=https://rv.nektar.run')
+
+const isWin = process.platform === 'win32'
+const ext = isWin ? '.exe' : ''
+const localApp = process.env.LOCALAPPDATA || join(homedir(), '.local', 'bin')
+
+const nektarBin = findBin(process.argv[2], 'NEKTAR_BIN', [
+  join(localApp, 'nektar', `nektar${ext}`),
+  join(homedir(), '.local', 'bin', `nektar${ext}`),
+])
+const memoryBin = findBin(process.argv[3], 'NEKTAR_MEMORY_BIN', [
+  join(localApp, 'nektar-memory', `nektar-memory${ext}`),
+  join(homedir(), '.local', 'bin', `nektar-memory${ext}`),
+])
+
+if (nektarBin) {
+  console.log(`Registering local nektar Robot Judge MCP -> ${nektarBin}`)
+  hermes(['mcp', 'add', 'nektar', '--command', nektarBin, '--args', 'mcp', '--client', 'hermes'])
+} else {
+  const image = process.env.NEKTAR_IMAGE || 'ghcr.io/kryptokrates/nektar:latest'
+  console.log(`Registering Docker nektar Robot Judge MCP -> ${image}`)
+  hermes([
+    'mcp', 'add', 'nektar', '--command', 'docker', '--args', 'run', '-i', '--rm',
+    '-e', 'NEKTAR_NETWORK', '-e', 'NEKTAR_DATA_DIR', image, 'mcp', '--client', 'hermes',
+  ])
+}
+
+if (memoryBin) {
+  console.log(`Registering local nektar-memory (encrypted Git + 100% offline MIT iLang) MCP -> ${memoryBin}`)
+  hermes(['mcp', 'add', 'nektar-memory', '--command', memoryBin, '--args', 'mcp'])
+}
+
+const winHermesHome = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'hermes') : ''
+const hermesHome = process.env.HERMES_HOME || (winHermesHome && existsSync(winHermesHome) ? winHermesHome : join(homedir(), '.hermes'))
+const cfgPath = join(hermesHome, 'nektar.json')
+if (!existsSync(cfgPath)) {
+  mkdirSync(hermesHome, { recursive: true })
+  const credPath = join(homedir(), '.config', 'nektar', 'creds', 'hermes.cred.json')
+  writeFileSync(cfgPath, JSON.stringify({
+    nektar_bin: nektarBin,
+    credential: credPath,
+    mode: 'strict',
+    timeout_s: 10,
+  }, null, 2) + '\n', { mode: 0o600 })
+  console.log(`Wrote starter gate config -> ${cfgPath}`)
+}
+
+console.log('\nNext steps:')
+console.log('  1. Issue Hermes its self-custodied passport (stored outside any workspace):')
+console.log('       nektar agent keygen -out ~/.config/nektar/creds/hermes.identity.json')
+console.log('       nektar agent grant -identity ~/.config/nektar/creds/hermes.identity.json -shard default -out ~/.config/nektar/creds/hermes.cred.json')
+console.log('  2. Verify: hermes plugins list --plain --no-bundled && hermes mcp list')

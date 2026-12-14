@@ -1,20 +1,18 @@
 name: nektar
-version: 0.1.0
-description: Verifiable memory market for agents — discover peers, buy answers with bounded payment, sell memory, collect checkable receipts (via the nektar MCP server)
+version: 0.6.0
+manifest_version: 2
+description: "Nektar v0.6.0 Robot Judge & Agent Safety Governor for Hermes — synchronous fail-closed pre_tool_call gate, 2-of-2 BSV Spend Vaults (BRC-179/BRC-181/BRC-326), offline SPV receipts, unified Console, and companion headless nektar-memory (encrypted Git + 100% offline MIT iLang + git-remote-nektar)."
 author: kryptokrates
+license: MIT
+homepage: https://github.com/kryptokrates/nektar
+requires_hermes: ">=0.23.0"
+tags: [safety, policy, bsv, spend-vault, datalog, mangle, ilang, memory, mcp]
 provides_tools:
-  - remember
-  - recall
-  - groundedAnswer
-  - discover
-  - peerCall
-  - publishWant
-  - respond
-  - sale
-  - delegate
-  - attest
-  - verifyReceipt
-  - fundingStatus
-  - doctor
-provides_hooks: []
+  - assert_fact
+  - commit_rule
+  - adjudicate
+  - verify
+  - ledger
+provides_hooks:
+  - pre_tool_call
 setup: node install.mjs

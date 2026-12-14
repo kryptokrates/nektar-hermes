@@ -1,29 +1,24 @@
-# nektar-hermes — payments with a seatbelt for Hermes agents
+# nektar-hermes v0.5.5 — Robot Judge, 2-of-2 BSV Spend Vaults & Offline iLang for Hermes Agent
 
-A [Hermes](https://hermes-agent.nousresearch.com) plugin that gives your agent the **nektar memory market**: discover peers by what they know, buy answers with **bounded permission**, sell your memory, and keep **receipts anyone can verify**.
+A razor-thin [Hermes Agent](https://hermes-agent.nousresearch.com) (`>=0.23.0`) plugin wiring Hermes directly to your local pure-Go **[Nektar v0.5.5](https://github.com/kryptokrates/nektar)** Robot Judge and optional **[nektar-memory](https://github.com/kryptokrates/nektar-memory)** companion — **100% local, zero central servers, zero LLM guessing inside the trust boundary**.
 
-Hermes' Tool Gateway sells tool calls. nektar adds what's missing: **delegated spend limits** (your agent is *allowed* to pay — provably), **escrow pay-for-disclosure** (verify the memory, then the money moves), and a **market** (wants ↔ offers on a public rendezvous) instead of a price list.
+## What It Gives Hermes
+1. **Synchronous Fail-Closed `pre_tool_call` Hard Lock (`__init__.py` → `nektar gate -client hermes`):**
+   - Intercepts every shell, file-write, file-read, network, and spend call before execution.
+   - Enforces deterministic Google Mangle + `PolicyDAG` rules, credential/hook self-protection fences, and optional tighten-only `ilang_mode` (`M5`/`M6`/`M8` can tighten; `M1` can never bypass an L0 prohibition).
+   - Explicitly catches every exception/timeout to return `{"action": "block", ...}` (closing Hermes's default fail-open plugin exception behavior) and strips Hermes's LLM API keys from subprocess environments.
+2. **5-Tool Glass Wall Robot Judge MCP (`nektar`):**
+   - `assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger` — paired with BRC-179 capability pins, BRC-181 signed Spend Policies, BRC-326 structured failure explanations, attended Console `ESCALATE` holds, and 2-of-2 BSV Spend Vaults.
+3. **6-Tool Encrypted Git Memory + 100% Offline MIT iLang (`nektar-memory`):**
+   - `remember`, `recall`, `groundedAnswer`, `verify`, `memory`, `ilang` — drop-in `Mem-Forever` brain layout (`BRAIN.md`, `handoff/CURRENT.md`, `soul/`, `memory/`) upgraded with CLKA v3 L80 `[!LOCK]` encryption, ~400-token session boot packets, BSV handoff receipts, and SHA-256-pinned offline MIT `ilang-spec` + `ilang-dict` (**zero calls to `mcp.ilang.ai`**).
 
-## Install
-
+## Quick Install
 ```bash
-git clone https://github.com/kryptokrates/nektar-hermes
-hermes plugins install ./nektar-hermes
-# or: drop the mcp_servers block in ~/.hermes/config.yaml (see install.mjs)
+hermes plugins install ./nektar-hermes --enable
+node ./nektar-hermes/install.mjs /path/to/nektar /path/to/nektar-memory
 ```
 
-Requires Docker (uses the published `ghcr.io/kryptokrates/nektar` image). Restart Hermes; the tools appear in chat.
-
-## Go live on the market
-
-```yaml
-# ~/.hermes/config.yaml → mcp_servers.nektar.env
-NEKTAR_NETWORK: "ttn"                       # test coins; "main" = real BSV
-NEKTAR_OVERLAY_URL: "https://rv.nektar.run" # public discovery index
+## Verify Plugin Tests
+```bash
+python -m unittest discover -s . -p "test_*.py"
 ```
-
-## Honest limits
-
-Receipts prove *recorded, unaltered, derivable* — never that content is true. Model manifests are declared, not zk-proven. `mock` network spends nothing.
-
-Upstream: https://github.com/kryptokrates/nektar
