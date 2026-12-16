@@ -40,6 +40,26 @@ except ImportError:
         _mp_spec.loader.exec_module(_mp_mod)
         NektarMemoryProvider = _mp_mod.NektarMemoryProvider  # type: ignore[misc]
 
+try:
+    from .receipt_guard import RECEIPT_INTEGRITY_PROMPT, guard_llm_output, has_candidate_receipts_or_links
+except ImportError:
+    try:
+        from receipt_guard import (  # type: ignore[no-redef]
+            RECEIPT_INTEGRITY_PROMPT,
+            guard_llm_output,
+            has_candidate_receipts_or_links,
+        )
+    except ImportError:
+        _rg_spec = importlib.util.spec_from_file_location(
+            "nektar_hermes_receipt_guard", Path(__file__).resolve().parent / "receipt_guard.py"
+        )
+        assert _rg_spec and _rg_spec.loader
+        _rg_mod = importlib.util.module_from_spec(_rg_spec)
+        _rg_spec.loader.exec_module(_rg_mod)
+        RECEIPT_INTEGRITY_PROMPT = _rg_mod.RECEIPT_INTEGRITY_PROMPT
+        guard_llm_output = _rg_mod.guard_llm_output
+        has_candidate_receipts_or_links = _rg_mod.has_candidate_receipts_or_links
+
 log = logging.getLogger("nektar-hermes")
 _UNARMED_WARNED = False
 
@@ -111,6 +131,14 @@ def _load_config() -> dict[str, Any]:
     timeout_s = float(os.environ.get("NEKTAR_GATE_TIMEOUT_S") or cfg.get("timeout_s") or 10.0)
     raw_armed = cfg.get("gate_armed", False)
     gate_armed = raw_armed if isinstance(raw_armed, bool) else str(raw_armed).strip().lower() in ("1", "true", "yes")
+    raw_guard = cfg.get("receipt_guard_enabled", True)
+    receipt_guard_enabled = raw_guard if isinstance(raw_guard, bool) else str(raw_guard).strip().lower() not in ("0", "false", "no")
+    if os.environ.get("NEKTAR_RECEIPT_GUARD", "").strip().lower() in ("0", "false", "no"):
+        receipt_guard_enabled = False
+    raw_hold = cfg.get("hold_stream_for_receipts", True)
+    hold_stream_for_receipts = raw_hold if isinstance(raw_hold, bool) else str(raw_hold).strip().lower() not in ("0", "false", "no")
+    if os.environ.get("NEKTAR_HOLD_STREAM", "").strip().lower() in ("0", "false", "no"):
+        hold_stream_for_receipts = False
     return {
         "nektar_bin": nektar_bin,
         "credential": cred_path,
@@ -119,6 +147,8 @@ def _load_config() -> dict[str, Any]:
         "ledger": ledger,
         "timeout_s": max(2.0, min(timeout_s, 60.0)),
         "gate_armed": gate_armed,
+        "receipt_guard_enabled": receipt_guard_enabled,
+        "hold_stream_for_receipts": hold_stream_for_receipts,
         "cfg_path": str(cfg_path),
     }
 
@@ -306,9 +336,58 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         return {"action": "block", "message": f"NEKTAR FAIL-CLOSED: unexpected gate error ({type(exc).__name__}: {exc})"}
 
 
+def on_transform_llm_output(**kwargs: Any) -> Optional[str]:
+    """Fail-closed Outbound Receipt Glass Wall for Hermes `transform_llm_output` hook.
+
+    Cryptographically verifies every `nektarr1.*` token and `/verify` URL with token before the
+    reply is displayed or saved. Returns None when unchanged or a sanitized string when any
+    fabricated/invalid receipt was stripped.
+    """
+    raw_text = kwargs.get("response_text")
+    if not isinstance(raw_text, str) or not raw_text:
+        return None
+    if not has_candidate_receipts_or_links(raw_text):
+        return None
+    try:
+        cfg = _load_config()
+        if not cfg.get("receipt_guard_enabled", True):
+            return None
+        rewritten, failed = guard_llm_output(raw_text, cfg, env_fn=_minimal_subprocess_env)
+        if rewritten is not None:
+            _append_audit_line({
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "event": "outbound_receipt_blocked",
+                "session_id": str(kwargs.get("session_id") or ""),
+                "model": str(kwargs.get("model") or ""),
+                "blocked": [{"token": r.token[:24], "verdict": r.verdict, "reason": r.reason} for r in failed],
+            })
+            return rewritten
+        return None
+    except BaseException as exc:  # noqa: BLE001 — fail-closed if anything breaks while checking receipts
+        log.warning("nektar-hermes outbound receipt guard error: %s", exc, exc_info=True)
+        return (
+            "⛔ **Nektar Outbound Guard (Fail-Closed):** Diese Antwort enthielt eine Quittung bzw. "
+            f"einen Verifikations-Link, der wegen eines internen Prüffehlers ({type(exc).__name__}) "
+            "nicht kryptografisch bestätigt werden konnte und wurde daher zurückgehalten."
+        )
+
+
 def register(ctx: Any) -> None:
-    """Hermes Agent plugin entrypoint (fail-closed pre_tool_call gate + Sovereign MemoryProvider)."""
+    """Hermes Agent plugin entrypoint (pre_tool_call gate + outbound receipt guard + Sovereign MemoryProvider)."""
+    cfg = _load_config()
     ctx.register_hook("pre_tool_call", on_pre_tool_call)
+    hold_stream = bool(cfg.get("hold_stream_for_receipts", True))
+    try:
+        ctx.register_hook("transform_llm_output", on_transform_llm_output, hold_stream=hold_stream)
+    except TypeError:
+        # Backward compatibility with older Hermes runtimes without hold_stream kwarg.
+        ctx.register_hook("transform_llm_output", on_transform_llm_output)
+    if hasattr(ctx, "register_system_prompt_section"):
+        ctx.register_system_prompt_section("nektar-receipt-integrity", RECEIPT_INTEGRITY_PROMPT)
     if hasattr(ctx, "register_memory_provider"):
         ctx.register_memory_provider(NektarMemoryProvider())
-    log.info("nektar-hermes v0.6.2 registered pre_tool_call hook (armed fail-closed) + NektarMemoryProvider")
+    log.info(
+        "nektar-hermes v0.7.0 registered pre_tool_call + transform_llm_output(hold_stream=%s) + "
+        "nektar-receipt-integrity + NektarMemoryProvider",
+        hold_stream,
+    )

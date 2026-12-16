@@ -1,5 +1,5 @@
 name: nektar
-version: 0.1.0
+version: 0.2.0
 kind: standalone
 manifest_version: 2
 description: "Nektar Robot Judge & Sovereign MemoryProvider for Hermes — synchronous fail-closed pre_tool_call gate, 2-of-2 BSV Spend Vaults, Judge-gated Just-in-Time bsecret:// Doors, Owner-only verbatim logs, PreCompact ::PROGRESS survival, and unified Console."
@@ -16,3 +16,4 @@ provides_tools:
   - ledger
 provides_hooks:
   - pre_tool_call
+  - transform_llm_output

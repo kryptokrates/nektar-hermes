@@ -1,0 +1,259 @@
+"""Nektar Outbound Receipt Glass Wall for Hermes Agent.
+
+Deterministically verifies every `nektarr1.*` receipt token and every Nektar verification URL
+(`/verify#<token>`, `/verify?r=<token>`, `/v1/verify/<token>`) referenced in an LLM reply
+BEFORE the reply is shown to the user or persisted to SQLite (via Hermes's `transform_llm_output`
+hook with `hold_stream=True`).
+
+Security invariants:
+1. Zero-trust against LLM hallucinations: never trusts a receipt string or verify link emitted by
+   an LLM unless the local Nektar verifier cryptographically confirms `ok == true` AND
+   `verdict in ("green", "amber")`.
+2. Fail-closed on unreachable verifier, HTTP errors, malformed tokens, or exceptions: any unverified
+   receipt token or verify link is stripped/neutralized and flagged with a clear Nektar Outbound
+   Guard warning.
+3. Fast path (< 0.1ms): normal replies without `nektarr1.` or `/verify` pass through untouched with
+   zero network or subprocess calls.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from typing import Any, Callable, Optional
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, unquote
+from urllib.request import Request, urlopen
+
+# Bare nektarr1.<payload> tokens (at least 8 payload chars so generic docs like `nektarr1.*` are ignored).
+_RE_BARE_TOKEN = re.compile(r"(?<![A-Za-z0-9_.-])(nektarr1\.[A-Za-z0-9_-]{8,})\b")
+
+# Verification URLs that carry an explicit receipt token in fragment, query, or /v1/verify/<token> path.
+# Bare docs links like `http://127.0.0.1:18420/verify` (with no token) are intentionally NOT matched.
+_VERIFY_URL_BODY = (
+    r"https?://(?:"
+    r"(?:127\.0\.0\.1|localhost)(?::\d+)?/(?:verify(?:#|\?(?:[^\s)\"']*?&)?(?:r|token)=)|v1/verify/)"
+    r"|(?:verify\.)?nektar\.run/(?:verify/?)?(?:#|\?(?:[^\s)\"']*?&)?(?:r|token)=)"
+    r")([^\s)\"'>\]`]+)"
+)
+_RE_MD_VERIFY_LINK = re.compile(r"\[([^\]]*)\]\((" + _VERIFY_URL_BODY + r")\)")
+_RE_RAW_VERIFY_URL = re.compile(_VERIFY_URL_BODY)
+
+_VALID_TOKEN_FORMAT = re.compile(r"^nektarr1\.[A-Za-z0-9_-]{8,}$")
+
+RECEIPT_INTEGRITY_PROMPT = (
+    "NEKTAR RECEIPT INTEGRITY (HARD RULE): "
+    "NEVER invent, guess, alter, or fabricate any `nektarr1.*` receipt token or `/verify#` URL. "
+    "Only cite a `nektarr1.*` receipt token or verification link that was literally returned in a "
+    "tool result from `adjudicate`, `groundedAnswer`, or `verify` in this session. "
+    "If no real receipt was returned, state plainly that no receipt was produced—never write a "
+    "placeholder or stub token. Every outbound receipt and link is cryptographically checked by "
+    "the Nektar Outbound Guard before delivery, and any unverified receipt will be stripped and flagged."
+)
+
+
+@dataclass(frozen=True)
+class ReceiptVerifyResult:
+    token: str
+    ok: bool
+    verdict: str
+    reason: str
+    source: str = "http"
+
+
+def _clean_extracted_token(raw: str) -> str:
+    cleaned = unquote(raw.strip()).rstrip(".,;!?)]>\"'`")
+    # Strip trailing query/fragment glue if someone appended extra params after token
+    for sep in ("&", "#"):
+        if sep in cleaned:
+            cleaned = cleaned.split(sep, 1)[0]
+    return cleaned.strip()
+
+
+def _short_token_label(tok: str) -> str:
+    if len(tok) <= 20:
+        return tok
+    return f"{tok[:16]}…"
+
+
+def _parse_verify_json(token: str, raw_text: str, source: str) -> ReceiptVerifyResult:
+    try:
+        data = json.loads(raw_text)
+    except Exception as exc:  # noqa: BLE001
+        return ReceiptVerifyResult(token=token, ok=False, verdict="red", reason=f"invalid verifier JSON ({exc})", source=source)
+    if not isinstance(data, dict):
+        return ReceiptVerifyResult(token=token, ok=False, verdict="red", reason="invalid verifier response", source=source)
+    ok_val = data.get("ok") is True
+    verdict = str(data.get("verdict") or ("red" if not ok_val else "")).strip().lower()
+    reason = str(data.get("reason") or data.get("error") or "").strip()
+    if ok_val and verdict in ("green", "amber"):
+        return ReceiptVerifyResult(token=token, ok=True, verdict=verdict, reason=reason or "verified", source=source)
+    if not reason:
+        reason = f"verdict={verdict or 'red'}"
+    return ReceiptVerifyResult(token=token, ok=False, verdict=verdict or "red", reason=reason, source=source)
+
+
+def verify_receipt_via_cli(
+    token: str,
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> ReceiptVerifyResult:
+    bin_path = str(cfg.get("nektar_bin") or "").strip()
+    if not bin_path or not Path(bin_path).is_file():
+        return ReceiptVerifyResult(token=token, ok=False, verdict="red", reason="Nektar verifier unreachable", source="cli")
+    cmd = [bin_path, "verify", "-token", token, "--json"]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=min(float(cfg.get("timeout_s") or 5.0), 8.0),
+            env=env_fn() if callable(env_fn) else None,
+            check=False,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return ReceiptVerifyResult(token=token, ok=False, verdict="red", reason=f"verifier CLI error ({exc})", source="cli")
+    stdout = (proc.stdout or "").strip()
+    if stdout:
+        res = _parse_verify_json(token, stdout, "cli")
+        if res.ok and proc.returncode == 0:
+            return res
+        return ReceiptVerifyResult(token=token, ok=False, verdict=res.verdict or "red", reason=res.reason, source="cli")
+    err_msg = (proc.stderr or "").strip() or f"verifier exited {proc.returncode}"
+    return ReceiptVerifyResult(token=token, ok=False, verdict="red", reason=err_msg, source="cli")
+
+
+def verify_receipt_token(
+    token: str,
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> ReceiptVerifyResult:
+    tok = _clean_extracted_token(token)
+    if not tok or not _VALID_TOKEN_FORMAT.match(tok):
+        return ReceiptVerifyResult(token=tok or token, ok=False, verdict="red", reason="malformed receipt token", source="format")
+
+    base_url = str(cfg.get("server_url") or "http://127.0.0.1:18420").strip().rstrip("/")
+    if not base_url:
+        base_url = "http://127.0.0.1:18420"
+    url = f"{base_url}/v1/verify/{quote(tok, safe='')}"
+    req = Request(url, headers={"Accept": "application/json"}, method="GET")
+    timeout = min(float(cfg.get("timeout_s") or 5.0), 5.0)
+    try:
+        with urlopen(req, timeout=timeout) as resp:  # noqa: S310 — operator-configured Nektar verifier endpoint
+            body = resp.read(256 * 1024).decode("utf-8", errors="replace")
+            return _parse_verify_json(tok, body, "http")
+    except HTTPError as exc:
+        try:
+            body = exc.read(64 * 1024).decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            body = ""
+        if body.strip().startswith("{"):
+            return _parse_verify_json(tok, body, "http")
+        return ReceiptVerifyResult(token=tok, ok=False, verdict="red", reason=f"HTTP {exc.code} from verifier", source="http")
+    except (URLError, TimeoutError, OSError):
+        # Daemon unreachable over HTTP: fall back to offline/local CLI verifier (still fail-closed).
+        return verify_receipt_via_cli(tok, cfg, env_fn=env_fn)
+    except Exception as exc:  # noqa: BLE001
+        return ReceiptVerifyResult(token=tok, ok=False, verdict="red", reason=f"verifier error ({exc})", source="http")
+
+
+def has_candidate_receipts_or_links(text: str) -> bool:
+    if not text:
+        return False
+    return ("nektarr1." in text) or ("/verify" in text)
+
+
+def guard_llm_output(
+    text: str,
+    cfg: dict[str, Any],
+    *,
+    verifier: Optional[Callable[[str, dict[str, Any]], ReceiptVerifyResult]] = None,
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> tuple[Optional[str], list[ReceiptVerifyResult]]:
+    """Inspect *text* for receipt tokens and verify URLs.
+
+    Returns ``(None, [])`` when the text has no receipts/verify-links OR when every referenced
+    receipt cryptographically verifies as ``ok=True`` with ``verdict in ("green", "amber")``.
+    Returns ``(sanitized_text, failed_results)`` when one or more receipts/links fail verification.
+    """
+    if not has_candidate_receipts_or_links(text):
+        return None, []
+
+    verify_fn = verifier or (lambda t, c: verify_receipt_token(t, c, env_fn=env_fn))
+    cache: dict[str, ReceiptVerifyResult] = {}
+    failed_order: list[ReceiptVerifyResult] = []
+    failed_seen: set[str] = set()
+
+    def check(raw_tok: str) -> ReceiptVerifyResult:
+        tok = _clean_extracted_token(raw_tok)
+        key = tok or raw_tok.strip()
+        if key not in cache:
+            res = verify_fn(tok, cfg)
+            cache[key] = res
+            if not res.ok and key not in failed_seen:
+                failed_seen.add(key)
+                failed_order.append(res)
+        return cache[key]
+
+    # Use unique sentinel placeholders during the 3-stage rewrite so later regex passes never
+    # re-match the short token preview embedded inside our own [BLOCKED: ...] marker.
+    placeholders: dict[str, str] = {}
+
+    def make_placeholder(res: ReceiptVerifyResult, kind: str) -> str:
+        idx = len(placeholders)
+        sentinel = f"\x00NEKTAR_BLOCKED_{idx}\x00"
+        short = _short_token_label(res.token)
+        if kind == "link":
+            replacement = f"[BLOCKED: unverifizierter Quittungs-Link entfernt (`{short}` — {res.reason})]"
+        else:
+            replacement = f"[BLOCKED: unverifizierte Quittung entfernt (`{short}` — {res.reason})]"
+        placeholders[sentinel] = replacement
+        return sentinel
+
+    def repl_md_link(m: re.Match[str]) -> str:
+        res = check(m.group(3))
+        if res.ok:
+            return m.group(0)
+        return make_placeholder(res, "link")
+
+    def repl_raw_url(m: re.Match[str]) -> str:
+        res = check(m.group(1))
+        if res.ok:
+            return m.group(0)
+        return make_placeholder(res, "link")
+
+    def repl_bare_token(m: re.Match[str]) -> str:
+        res = check(m.group(1))
+        if res.ok:
+            return m.group(0)
+        return make_placeholder(res, "token")
+
+    rewritten = _RE_MD_VERIFY_LINK.sub(repl_md_link, text)
+    rewritten = _RE_RAW_VERIFY_URL.sub(repl_raw_url, rewritten)
+    rewritten = _RE_BARE_TOKEN.sub(repl_bare_token, rewritten)
+
+    if not failed_order:
+        return None, []
+
+    for sentinel, replacement in placeholders.items():
+        rewritten = rewritten.replace(sentinel, replacement)
+
+    bullet_lines = "\n".join(
+        f"- `{_short_token_label(r.token)}` → **{r.verdict.upper()}** ({r.reason})"
+        for r in failed_order
+    )
+    warning_banner = (
+        "\n\n---\n"
+        "> ⛔ **Nektar Outbound Guard — Gefälschte oder ungültige Quittung blockiert**\n"
+        "> Das Sprachmodell hat eine Quittung bzw. einen Verifikations-Link referenziert, der die "
+        "kryptografische Prüfung durch Nektar **nicht bestanden** hat. Ungültige Quittungen und "
+        "Links wurden vor der Anzeige automatisch entfernt:\n"
+        f"{bullet_lines}\n"
+    )
+    return rewritten + warning_banner, failed_order
