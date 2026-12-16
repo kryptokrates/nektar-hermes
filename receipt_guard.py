@@ -18,13 +18,12 @@ Security invariants:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-from typing import Any, Callable, Optional
+from typing import Any, Callable, NamedTuple, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote
 from urllib.request import Request, urlopen
@@ -56,8 +55,7 @@ RECEIPT_INTEGRITY_PROMPT = (
 )
 
 
-@dataclass(frozen=True)
-class ReceiptVerifyResult:
+class ReceiptVerifyResult(NamedTuple):
     token: str
     ok: bool
     verdict: str

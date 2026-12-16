@@ -22,6 +22,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -55,6 +56,7 @@ except ImportError:
         )
         assert _rg_spec and _rg_spec.loader
         _rg_mod = importlib.util.module_from_spec(_rg_spec)
+        sys.modules[_rg_spec.name] = _rg_mod
         _rg_spec.loader.exec_module(_rg_mod)
         RECEIPT_INTEGRITY_PROMPT = _rg_mod.RECEIPT_INTEGRITY_PROMPT
         guard_llm_output = _rg_mod.guard_llm_output
