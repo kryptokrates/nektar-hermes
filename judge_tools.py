@@ -221,19 +221,20 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "assert_fact",
         "timeout_s": 20.0,
         "description": (
-            "Commit strictly typed ground Mangle facts (no prose) into a local Nektar Law Book shard "
-            "with CLKA tier encryption (0=public/prohibitions, 25=standard, 80=private). Supports batching via entries[]."
+            "Save structured facts into a local Nektar rulebook (for example budgets, limits, roles, "
+            "or private notes). Visibility levels: 0=always-active prohibitions, 25=normal facts, 80=private secrets. "
+            "Batch multiple groups in one call via entries[]."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "ledger": {"type": "string", "description": "Law Book shard name (default: default)"},
-                "tier": {"type": "integer", "description": "CLKA tier: 0=public/prohibitions, 25=standard, 80=private"},
-                "domain": {"type": "string", "description": "Optional domain scope (default: general)"},
+                "ledger": {"type": "string", "description": "Rulebook name (default: default)"},
+                "tier": {"type": "integer", "description": "Visibility level: 0=hard bans, 25=normal, 80=private secret"},
+                "domain": {"type": "string", "description": "Optional topic group (default: general)"},
                 "atoms": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": 'Strict ground Mangle atoms, e.g. ["allergy(\\"maya\\",\\"penicillin\\")"]',
+                    "description": 'Structured facts, e.g. ["allergy(\\"maya\\",\\"penicillin\\")"]',
                 },
                 "annotation": {"type": "string", "description": "Optional display note"},
                 "entries": {
@@ -258,20 +259,20 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "commit_rule",
         "timeout_s": 20.0,
         "description": (
-            "Commit stratified Google Mangle Horn clauses or PolicyDAG hard stops into a local Nektar Law Book. "
-            "Prohibitions (forbid*/prohibit*/revoked) must be committed at Tier 0."
+            "Add deterministic yes/no rules and hard bans to a local Nektar rulebook. "
+            "Hard bans (forbid*/prohibit*/verboten*/revoked) must be saved at level 0 so higher levels can never override them."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "ledger": {"type": "string", "description": "Law Book shard name"},
+                "ledger": {"type": "string", "description": "Rulebook name"},
                 "kind": {"type": "string", "description": "rules (default) | policy"},
-                "tier": {"type": "integer", "description": "CLKA tier (0..100; prohibitions must be 0)"},
-                "domain": {"type": "string", "description": "Optional domain scope"},
+                "tier": {"type": "integer", "description": "Visibility level (0..100; hard bans must be 0)"},
+                "domain": {"type": "string", "description": "Optional topic group"},
                 "rules": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Stratified Mangle Horn clauses (:le/:lt/:ge/:gt, !negation)",
+                    "description": "Rule clauses using :le/:lt/:ge/:gt and !negation",
                 },
                 "entries": {
                     "type": "array",
@@ -295,25 +296,25 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "adjudicate",
         "timeout_s": 45.0,
         "description": (
-            "Run deterministic keyless CLKA/GGM Robot Judge adjudication returning strictly PROVEN, DENIED, or "
-            "UNPROVABLE with inline receiptToken and verifyUrl. Supports queries[] batching (1..32 checks in 1 call), "
-            "ephemeral input_*/req_*/case_* queryFacts, maxTier isolation, historical atAnchor replay, and paid "
-            "external Hub offers (hubUrl + offerId + maxPriceSats; prompts user approval on Mainnet)."
+            "Check one or up to 32 questions against a Nektar rulebook and return a strict PROVEN, DENIED, or "
+            "UNPROVABLE answer with an offline-checkable receiptToken and verifyUrl. Supports batching via queries[], "
+            "temporary per-check facts (input_*/req_*/case_*), privacy caps (maxTier), time-travel replay (atAnchor), "
+            "and optional paid queries to rulebooks shared by others (hubUrl + offerId + maxPriceSats; asks user approval)."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "ledger": {"type": "string", "description": "Law Book shard name"},
-                "queryAtom": {"type": "string", "description": "Ground Mangle atom to prove/refute (omit when using queries[])"},
-                "prohibitionQueryAtom": {"type": "string", "description": "Optional prohibition atom producing DENIED"},
+                "ledger": {"type": "string", "description": "Rulebook name"},
+                "queryAtom": {"type": "string", "description": "Question to check (omit when using queries[])"},
+                "prohibitionQueryAtom": {"type": "string", "description": "Optional ban check producing DENIED"},
                 "queryFacts": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Ephemeral input_*/req_*/case_* ground facts (not persisted)",
+                    "description": "Temporary input_*/req_*/case_* facts for this check only (not saved)",
                 },
                 "queries": {
                     "type": "array",
-                    "description": "Batch 1..32 ground queries against the same ledger in ONE call",
+                    "description": "Batch 1..32 checks against the same rulebook in ONE call",
                     "items": {
                         "type": "object",
                         "required": ["queryAtom"],
@@ -324,13 +325,13 @@ TOOL_SPECS: list[dict[str, Any]] = [
                         },
                     },
                 },
-                "maxTier": {"type": "integer", "description": "CLKA tier ceiling (e.g. 25 hides Tier 80 via GGM KeyRing)"},
-                "atAnchor": {"type": "integer", "description": "Historical anchor batch N for time-travel replay"},
-                "hubUrl": {"type": "string", "description": "Paid Hub mode: Hub URL hosting the offer"},
-                "offerId": {"type": "string", "description": "Paid Hub mode: Offer ID (BRC-105 HTTP 402)"},
-                "maxPriceSats": {"type": "integer", "description": "Paid Hub mode: max sats cap (default: 100)"},
-                "keyRing": {"type": "object", "description": "Optional explicit signed GGM KeyRing JSON"},
-                "includeBundle": {"type": "boolean", "description": "Include full AuditBundle JSON (omit for normal checks)"},
+                "maxTier": {"type": "integer", "description": "Privacy ceiling (e.g. 25 hides level-80 private secrets)"},
+                "atAnchor": {"type": "integer", "description": "Past timestamp batch N for time-travel replay"},
+                "hubUrl": {"type": "string", "description": "External Hub URL hosting a shared rulebook"},
+                "offerId": {"type": "string", "description": "Shared rulebook offer ID"},
+                "maxPriceSats": {"type": "integer", "description": "Max satoshis willing to pay (default: 100)"},
+                "keyRing": {"type": "object", "description": "Optional explicit access bundle JSON"},
+                "includeBundle": {"type": "boolean", "description": "Include full offline proof JSON (omit for normal checks)"},
             },
         },
     },
@@ -339,8 +340,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "verify",
         "timeout_s": 20.0,
         "description": (
-            "Cryptographically verify one or more nektarr1.* receipt tokens, standalone .receipt.json AuditBundles, "
-            "or offline signed Law Book .zip archives (via lawBookZipPath or lawBookZipBase64)."
+            "Verify one or more nektarr1.* receipt tokens, standalone .receipt.json proof files, "
+            "or offline signed .zip rulebook snapshots."
         ),
         "parameters": {
             "type": "object",
@@ -360,8 +361,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "ledger",
         "timeout_s": 45.0,
         "description": (
-            "Inspect Law Book schema/state/transitions, discover external Hub offers, export signed .zip snapshots, "
-            "anchor on BSV, publish/revoke Hub offers, or deploy a full rulebook in one call."
+            "Inspect rulebooks and history, discover public rulebooks on Nektar Hubs, export offline .zip backups, "
+            "timestamp changes on-chain, publish/revoke your own rulebook offer, or deploy a full rulebook in one call."
         ),
         "parameters": {
             "type": "object",
@@ -374,22 +375,22 @@ TOOL_SPECS: list[dict[str, Any]] = [
                         "discover_offers|offer_manifest|revoke_offer|deploy_rulebook|instance_dag"
                     ),
                 },
-                "ledger": {"type": "string", "description": "Law Book shard name"},
-                "maxTier": {"type": "integer", "description": "For action=schema: CLKA tier ceiling (e.g. 25 hides Tier 80)"},
-                "includeRules": {"type": "boolean", "description": "For action=state: inline visible predicates & rules"},
-                "includeTransitions": {"type": "boolean", "description": "For action=state|anchor: include transition history"},
-                "async": {"type": "boolean", "description": "For action=anchor|deploy_rulebook: queue anchor asynchronously"},
+                "ledger": {"type": "string", "description": "Rulebook name"},
+                "maxTier": {"type": "integer", "description": "For action=schema: privacy ceiling (e.g. 25 hides level-80 secrets)"},
+                "includeRules": {"type": "boolean", "description": "For action=state: include visible rules"},
+                "includeTransitions": {"type": "boolean", "description": "For action=state|anchor: include decision history"},
+                "async": {"type": "boolean", "description": "For action=anchor|deploy_rulebook: timestamp in background"},
                 "hubUrl": {"type": "string", "description": "Hub URL for offer/deploy actions"},
                 "offerId": {"type": "string", "description": "Offer ID for publish/manifest/revoke"},
                 "title": {"type": "string", "description": "Offer title"},
                 "summary": {"type": "string", "description": "Offer summary"},
-                "tunnel": {"type": "boolean", "description": "Enable outbound Hub reverse-tunnel (no public port)"},
-                "maxPublicTier": {"type": "integer", "description": "Highest public tier exposed on Hub (default: 25)"},
-                "verdictPriceSats": {"type": "integer", "description": "BRC-105 sats per paid verdict"},
-                "factEntries": {"type": "array", "items": {"type": "object"}, "description": "For deploy_rulebook: multi-tier fact groups"},
-                "ruleEntries": {"type": "array", "items": {"type": "object"}, "description": "For deploy_rulebook: multi-tier rule groups"},
+                "tunnel": {"type": "boolean", "description": "Expose offer via Hub relay (no open port required)"},
+                "maxPublicTier": {"type": "integer", "description": "Highest visibility level exposed on Hub (default: 25)"},
+                "verdictPriceSats": {"type": "integer", "description": "Satoshis charged per paid check"},
+                "factEntries": {"type": "array", "items": {"type": "object"}, "description": "For deploy_rulebook: fact groups"},
+                "ruleEntries": {"type": "array", "items": {"type": "object"}, "description": "For deploy_rulebook: rule groups"},
                 "publishOffer": {"type": "boolean", "description": "For deploy_rulebook: also publish Hub offer"},
-                "anchorAfter": {"type": "boolean", "description": "For deploy_rulebook: anchor on BSV after commit"},
+                "anchorAfter": {"type": "boolean", "description": "For deploy_rulebook: timestamp on-chain after saving"},
             },
         },
     },

@@ -50,21 +50,22 @@ _RE_RAW_VERIFY_URL = re.compile(_VERIFY_URL_BODY)
 _VALID_TOKEN_FORMAT = re.compile(r"^nektarr1\.[A-Za-z0-9_-]{8,}$")
 
 RECEIPT_INTEGRITY_PROMPT = (
-    "NEKTAR RECEIPT INTEGRITY & FAST-PATH (HARD RULES):\n"
-    "1. NEVER invent, guess, alter, or fabricate any `nektarr1.*` receipt token or `/verify#` URL. "
-    "Only cite tokens/links literally returned by `nektar_adjudicate`, `nektar_verify`, `adjudicate`, "
-    "or `groundedAnswer` in this session; every outbound receipt is verified by Nektar Outbound Guard before delivery.\n"
-    "2. DIRECT CALLS (NO REDUNDANT DISCOVERY): Core Nektar Robot Judge tools are:\n"
-    "   - `nektar_adjudicate`: `{ledger, queryAtom, prohibitionQueryAtom?, queryFacts?, queries?: [{queryAtom, prohibitionQueryAtom?, queryFacts?}], maxTier?, hubUrl?, offerId?, maxPriceSats?}`\n"
-    "   - `nektar_ledger`: `{action: 'schema'|'state'|'discover_offers'|'offer_manifest'|'deploy_rulebook'|'anchor', ledger?, maxTier?, hubUrl?, offerId?}` (`discover_offers` already includes full signed manifests!)\n"
-    "   - `nektar_verify`: `{token?, tokens?}`\n"
-    "   - `nektar_assert_fact` / `nektar_commit_rule`: batch multi-tier facts or Mangle rules via `entries[]`.\n"
-    "3. BATCHING: When checking >=2 patients, items, or cases against the same Law Book, ALWAYS send ONE "
-    "`nektar_adjudicate` call with `queries: [...]` instead of separate calls.\n"
-    "4. PREFETCHED SCHEMA: If `[NEKTAR PREFETCHED SCHEMA ...]` is attached to the user message, call "
-    "`nektar_adjudicate` directly without calling `nektar_ledger(action='schema')` again (unless `maxTier > 25` is explicitly requested).\n"
-    "5. CONCISE VERDICT FORMAT: Present adjudication results in a compact table (`Case | Verdict | Receipt & Verify Link`) "
-    "plus a 1-line reason per case — avoid repeating full rule texts or long prose."
+    "NEKTAR GUIDELINES:\n"
+    "1. PLAIN HUMAN LANGUAGE: When the user asks what Nektar can do, explain it in everyday words "
+    "with simple examples (setting hard budget or safety rules that the AI cannot talk its way around, "
+    "keeping private notes hidden while sharing public rules, getting checkable receipts anyone can "
+    "verify offline, and optionally asking other people's rulebooks for tiny Bitcoin micropayments). "
+    "Avoid technical jargon (Mangle, Datalog, Horn clauses, CLKA, GGM, PolicyDAG, BRC-105, BRC-369, "
+    "ABox, RulesRoot, shards, CGO, LaTeX math) unless the user specifically asks for technical internals.\n"
+    "2. RECEIPT INTEGRITY: NEVER invent, guess, alter, or fabricate any `nektarr1.*` receipt token or "
+    "`/verify#` URL. Only cite tokens/links literally returned by `nektar_adjudicate` or `nektar_verify` "
+    "in this session; every outbound receipt is verified before delivery.\n"
+    "3. DIRECT TOOL USE & BATCHING: Call `nektar_assert_fact`, `nektar_commit_rule`, `nektar_adjudicate`, "
+    "`nektar_verify`, and `nektar_ledger` directly. When checking >=2 cases against the same rulebook, "
+    "send ONE `nektar_adjudicate` call with `queries: [...]`. If `[NEKTAR PREFETCHED SCHEMA ...]` is "
+    "already attached, call `nektar_adjudicate` directly without calling `nektar_ledger(action='schema')` again.\n"
+    "4. COMPACT VERDICTS: Show results in a short table (`Case | Verdict | Receipt & Verify Link`) "
+    "plus a 1-line reason per case."
 )
 
 
