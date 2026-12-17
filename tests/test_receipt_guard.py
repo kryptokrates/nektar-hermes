@@ -26,20 +26,38 @@ class _FakeVerifierHandler(BaseHTTPRequestHandler):
     classified_tokens: dict[str, str] = {}
     required_bearer: str = ""
 
+    def do_POST(self) -> None:  # noqa: N802
+        if self.path != "/v1/tools/verify":
+            self.send_response(404)
+            self.end_headers()
+            return
+        length = int(self.headers.get("Content-Length") or "0")
+        data = json.loads((self.rfile.read(length) if length > 0 else b"{}").decode("utf-8"))
+        tok = str(data.get("token") or "")
+        auth = self.headers.get("Authorization") or ""
+        if tok in self.classified_tokens and auth == f"Bearer {self.required_bearer}":
+            payload = {"ok": True, "verdict": self.classified_tokens[tok], "receiptToken": tok}
+        elif tok in self.valid_tokens:
+            payload = {"ok": True, "verdict": self.valid_tokens[tok], "receiptToken": tok}
+        else:
+            payload = {"ok": False, "verdict": "red", "reason": "receipt not found", "receiptToken": tok}
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def do_GET(self) -> None:  # noqa: N802
         prefix = "/v1/verify/"
         tok = self.path[len(prefix):] if self.path.startswith(prefix) else ""
         if tok in self.classified_tokens:
-            auth = self.headers.get("Authorization") or ""
-            if auth == f"Bearer {self.required_bearer}":
-                payload = {"ok": True, "verdict": self.classified_tokens[tok], "receiptToken": tok}
-            else:
-                payload = {
-                    "ok": False,
-                    "verdict": "red",
-                    "reason": "insufficient clearance to verify classified receipt",
-                    "receiptToken": tok,
-                }
+            payload = {
+                "ok": False,
+                "verdict": "red",
+                "reason": "insufficient clearance to verify classified receipt",
+                "receiptToken": tok,
+            }
             self.send_response(200)
         elif tok in self.valid_tokens:
             payload = {"ok": True, "verdict": self.valid_tokens[tok], "receiptToken": tok}

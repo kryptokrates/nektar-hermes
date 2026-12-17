@@ -153,12 +153,45 @@ def verify_receipt_token(
     if not base_url:
         base_url = str(cfg.get("server_url") or "http://127.0.0.1:18420").strip().rstrip("/") or "http://127.0.0.1:18420"
         bearer_token = ""
+    timeout = min(float(cfg.get("timeout_s") or 5.0), 5.0)
+
+    # Preferred authenticated loopback path: POST /v1/tools/verify verifies all local tiers (L0/L25/L80)
+    # and cached paid Buyer receipts using the standard local daemon authToken.
+    if bearer_token:
+        post_url = f"{base_url}/v1/tools/verify"
+        post_body = json.dumps({"action": "token", "token": tok}).encode("utf-8")
+        post_req = Request(
+            post_url,
+            data=post_body,
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Authorization": f"Bearer {bearer_token}",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(post_req, timeout=timeout) as resp:  # noqa: S310 — validated loopback URL
+                body = resp.read(256 * 1024).decode("utf-8", errors="replace")
+                return _parse_verify_json(tok, body, "http")
+        except HTTPError as exc:
+            if exc.code not in (404, 405, 501):
+                try:
+                    body = exc.read(64 * 1024).decode("utf-8", errors="replace")
+                except Exception:  # noqa: BLE001
+                    body = ""
+                if body.strip().startswith("{"):
+                    return _parse_verify_json(tok, body, "http")
+        except (URLError, TimeoutError, OSError):
+            return verify_receipt_via_cli(tok, cfg, env_fn=env_fn)
+        except Exception:  # noqa: BLE001
+            pass
+
     url = f"{base_url}/v1/verify/{quote(tok, safe='')}"
     headers = {"Accept": "application/json"}
     if bearer_token:
         headers["Authorization"] = f"Bearer {bearer_token}"
     req = Request(url, headers=headers, method="GET")
-    timeout = min(float(cfg.get("timeout_s") or 5.0), 5.0)
     try:
         with urlopen(req, timeout=timeout) as resp:  # noqa: S310 — operator-configured Nektar verifier endpoint
             body = resp.read(256 * 1024).decode("utf-8", errors="replace")
