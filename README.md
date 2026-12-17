@@ -41,12 +41,24 @@ One install (`hermes plugins install nektar --enable`) gives Hermes everything â
    nektar agent grant -identity ~/.config/nektar/creds/hermes.identity.json -shard default -out ~/.config/nektar/creds/hermes.cred.json
    ```
 
-## Disclosure (Privacy, Network & Funds)
+## What It Does, and When
+
+| Moment | What happens |
+|---|---|
+| Before a spend or chain action | Any paid external rulebook query, direct BSV timestamp, public Hub publish/revoke, or key rotation asks for your approval first (`rule_key` scoped per offer/action) and fails closed in unattended or cron runs. |
+| Before a tool runs (optional strict gate) | Once armed with a local credential, every tool call is checked synchronously against your Nektar rules before it executes. |
+| Before the model replies (`pre_llm_call`) | When you mention a saved local rulebook, its public schema (`maxTier=25`, never level-80 private secrets) is attached automatically so the agent needs fewer turns. |
+| Before you see a reply (`transform_llm_output`) | Every `nektarr1.*` receipt token and `/verify` link in the model's reply is cryptographically verified against your local Nektar engine; fabricated or invalid receipts are stripped automatically. |
+
+The everyday usage guide is also registered as a read-only plugin skill (`nektar:nektar`) while this plugin is enabled.
+
+## What to Know Before You Install
 
 - **Experimental (`v0.1.0`) & real funds on Mainnet:** Paid queries to other people's rulebooks and direct on-chain timestamps on the `main` network spend real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is empty). Every action that can spend money, write to the blockchain, publish a rulebook, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
 - **Network traffic:** The plugin itself only talks to your own machine (`127.0.0.1` / `localhost`). The local `nektar` binary connects to `https://overlay.nektar.run` and `https://overlay2.nektar.run` for rulebook discovery and timestamps, and creates optional verification links for `https://nektar.run/verify`.
 - **Local processes & credentials:** Optionally invokes your local `nektar` binary for tool gating using a minimal environment that never includes your Hermes LLM API keys. Reads/writes only `~/.hermes/nektar.json`, `~/.hermes/state/nektar-gate.jsonl`, `~/.nektar/`, and `~/.config/nektar/creds/hermes.cred.json`. Never reads Hermes `auth.json` or `.env`.
 - **No self-updater, no telemetry:** Updates arrive only through Hermes plugin updates (`hermes plugins update nektar`). Optional Docker usage in `install.mjs` is pinned by exact `@sha256:` image digest (never `:latest`).
+- **Works with any memory provider:** Pure standalone plugin â€” never replaces built-in memory, `mem-forever`, or `nektar-memory`.
 
 ## Tests & Validation
 

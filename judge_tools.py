@@ -168,6 +168,33 @@ def mainnet_approval_reason(tool_name: str, tool_args: dict[str, Any]) -> Option
     return None
 
 
+def mainnet_approval_rule_key(tool_name: str, tool_args: dict[str, Any]) -> Optional[str]:
+    """Return a fine-grained Hermes approval ``rule_key`` (per offer/action) for spend/chain actions."""
+    low = (tool_name or "").lower().strip()
+    args = tool_args if isinstance(tool_args, dict) else {}
+    if low in ("nektar_adjudicate", "adjudicate", "mcp__nektar__adjudicate"):
+        offer_id = str(args.get("offerId") or "").strip().lower()
+        hub_url = str(args.get("hubUrl") or "").strip().lower()
+        if offer_id:
+            return f"nektar:paid:{offer_id}"
+        if hub_url:
+            return f"nektar:paid:{hub_url}"
+        return None
+    if low in ("nektar_assert_fact", "assert_fact", "mcp__nektar__assert_fact", "nektar_commit_rule", "commit_rule", "mcp__nektar__commit_rule"):
+        if args.get("anchor") is True:
+            ledger = str(args.get("ledger") or "default").strip().lower()
+            return f"nektar:anchor:{ledger}"
+        return None
+    if low in ("nektar_ledger", "ledger", "mcp__nektar__ledger"):
+        action = str(args.get("action") or "").strip().lower()
+        ledger = str(args.get("ledger") or "default").strip().lower()
+        if action in _PAID_OR_CHAIN_LEDGER_ACTIONS:
+            return f"nektar:ledger:{action}:{ledger}"
+        if action == "deploy_rulebook" and (args.get("anchorAfter") is True or args.get("publishOffer") is True):
+            return f"nektar:ledger:deploy_rulebook:{ledger}"
+    return None
+
+
 def call_nektar_get(
     path: str,
     cfg: dict[str, Any],
@@ -268,25 +295,31 @@ def _handle_nektar_ledger(args: dict[str, Any], cfg: dict[str, Any], timeout_s: 
         if hub_url:
             path = f"{path}?hubUrl={quote(hub_url, safe='')}"
         raw = call_nektar_get(path, cfg, timeout_s=min(timeout_s, 20.0))
-        want_id = str((args or {}).get("offerId") or "").strip().lower()
-        if not want_id:
-            return raw
         try:
             data = json.loads(raw)
         except Exception:  # noqa: BLE001
             return raw
-        if isinstance(data, dict) and isinstance(data.get("offers"), list):
-            filtered = [
-                off
-                for off in data["offers"]
-                if isinstance(off, dict)
-                and str(
-                    (off.get("offer") or {}).get("id") if isinstance(off.get("offer"), dict) else ""
-                ).strip().lower()
-                == want_id
-            ]
-            data["offers"] = filtered
-            data["count"] = len(filtered)
+        if isinstance(data, dict):
+            hubs = data.get("hubs")
+            if isinstance(hubs, list) and "network" not in data:
+                hub_strs = [str(h).lower() for h in hubs if isinstance(h, str)]
+                if any("testnet" in h for h in hub_strs):
+                    data["network"] = "testnet"
+                elif any("overlay" in h and "nektar.run" in h for h in hub_strs):
+                    data["network"] = "mainnet"
+            want_id = str((args or {}).get("offerId") or "").strip().lower()
+            if want_id and isinstance(data.get("offers"), list):
+                filtered = [
+                    off
+                    for off in data["offers"]
+                    if isinstance(off, dict)
+                    and str(
+                        (off.get("offer") or {}).get("id") if isinstance(off.get("offer"), dict) else ""
+                    ).strip().lower()
+                    == want_id
+                ]
+                data["offers"] = filtered
+                data["count"] = len(filtered)
             return json.dumps(data, ensure_ascii=False)
         return raw
 

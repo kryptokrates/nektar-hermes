@@ -190,6 +190,7 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
         self.assertIsNotNone(res_paid)
         assert res_paid is not None
         self.assertEqual(res_paid["action"], "approve")
+        self.assertEqual(res_paid["rule_key"], "nektar:paid:berset-generikum")
         self.assertIn("real BSV", res_paid["message"])
         self.assertIn("25 sats", res_paid["message"])
 
@@ -245,6 +246,7 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
 
     def test_ledger_list_and_discover_offers_route_to_get_endpoints_and_filter(self) -> None:
         registered_tools: dict[str, dict] = {}
+        registered_skills: list[tuple[str, Path, str]] = []
 
         class _FakeCtx:
             def register_hook(self, *a, **kw):
@@ -256,7 +258,13 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
             def register_system_prompt_section(self, *a, **kw):
                 return None
 
+            def register_skill(self, name, path, description="", **kw):
+                registered_skills.append((name, Path(path), description))
+
         MOD.register(_FakeCtx())
+        self.assertEqual(len(registered_skills), 1)
+        self.assertEqual(registered_skills[0][0], "nektar")
+        self.assertTrue(registered_skills[0][1].is_file())
 
         # 1. action=list filters out internal __* shards cleanly
         list_out = json.loads(registered_tools["nektar_ledger"]["handler"]({"action": "list"}))
@@ -266,10 +274,11 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
         self.assertEqual(list_out["rulebooks"], ["semir-trail", "urlaub"])
         self.assertEqual(list_out["count"], 2)
 
-        # 2. action=discover_offers without hubUrl hits GET /v1/offers/discover
+        # 2. action=discover_offers without hubUrl hits GET /v1/offers/discover and tags network=mainnet
         disc_all = json.loads(registered_tools["nektar_ledger"]["handler"]({"action": "discover_offers"}))
         self.assertEqual(_FakeNektarToolHandler.last_path, "/v1/offers/discover")
         self.assertEqual(disc_all["count"], 2)
+        self.assertEqual(disc_all["network"], "mainnet")
 
         # 3. action=discover_offers with offerId filters cleanly
         disc_one = json.loads(

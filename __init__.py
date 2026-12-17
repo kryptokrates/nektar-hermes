@@ -67,10 +67,14 @@ except ImportError:
         prefetch_lawbook_schema_context = _sp_mod.prefetch_lawbook_schema_context
 
 try:
-    from .judge_tools import mainnet_approval_reason, register_nektar_tools
+    from .judge_tools import mainnet_approval_reason, mainnet_approval_rule_key, register_nektar_tools
 except ImportError:
     try:
-        from judge_tools import mainnet_approval_reason, register_nektar_tools  # type: ignore[no-redef]
+        from judge_tools import (  # type: ignore[no-redef]
+            mainnet_approval_reason,
+            mainnet_approval_rule_key,
+            register_nektar_tools,
+        )
     except ImportError:
         _jt_spec = importlib.util.spec_from_file_location(
             "nektar_hermes_judge_tools", Path(__file__).resolve().parent / "judge_tools.py"
@@ -80,6 +84,7 @@ except ImportError:
         sys.modules[_jt_spec.name] = _jt_mod
         _jt_spec.loader.exec_module(_jt_mod)
         mainnet_approval_reason = _jt_mod.mainnet_approval_reason
+        mainnet_approval_rule_key = _jt_mod.mainnet_approval_rule_key
         register_nektar_tools = _jt_mod.register_nektar_tools
 
 log = logging.getLogger("nektar-hermes")
@@ -399,6 +404,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
             return None
 
         approval_msg = mainnet_approval_reason(tool_name, tool_args)
+        approval_key = mainnet_approval_rule_key(tool_name, tool_args) if approval_msg else None
         cfg = _load_config()
         if not _is_gate_armed(cfg):
             if approval_msg:
@@ -408,10 +414,13 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
                     "action": "approve_required",
                     "reason": approval_msg,
                 })
-                return {
+                directive: dict[str, Any] = {
                     "action": "approve",
                     "message": f"Nektar (v0.1.0 experimental): {approval_msg}",
                 }
+                if approval_key:
+                    directive["rule_key"] = approval_key
+                return directive
             global _UNARMED_WARNED
             if not _UNARMED_WARNED:
                 _UNARMED_WARNED = True
@@ -518,10 +527,13 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
 
         if proc_rc == 0 and action == "allow":
             if approval_msg:
-                return {
+                directive = {
                     "action": "approve",
                     "message": f"Nektar (v0.1.0 experimental): {approval_msg}",
                 }
+                if approval_key:
+                    directive["rule_key"] = approval_key
+                return directive
             return None
 
         msg = str(parsed.get("message") or "").strip()
@@ -603,6 +615,18 @@ def register(ctx: Any) -> None:
     tools_count = register_nektar_tools(ctx, _load_config)
     if hasattr(ctx, "register_system_prompt_section"):
         ctx.register_system_prompt_section("nektar-receipt-integrity", RECEIPT_INTEGRITY_PROMPT)
+    skill_path = Path(__file__).resolve().parent / "skills" / "nektar" / "SKILL.md"
+    register_skill = getattr(ctx, "register_skill", None)
+    if callable(register_skill) and skill_path.is_file():
+        try:
+            register_skill(
+                "nektar",
+                skill_path,
+                "Everyday Nektar guide: create hard rules, check decisions with offline receipts, "
+                "discover & consult public expert rulebooks on Hubs, and publish your own rulebook.",
+            )
+        except Exception as exc:  # noqa: BLE001 — optional on older Hermes runtimes
+            log.debug("nektar-hermes skill registration skipped: %s", exc)
     log.info(
         "nektar-hermes v0.1.0 registered %d tools + pre_tool_call + pre_llm_call(prefetch=%s) + "
         "transform_llm_output(hold_stream=%s) + nektar-receipt-integrity",
