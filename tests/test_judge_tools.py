@@ -26,6 +26,39 @@ class _FakeNektarToolHandler(BaseHTTPRequestHandler):
     last_auth: str = ""
     last_body: dict = {}
 
+    def do_GET(self) -> None:  # noqa: N802
+        _FakeNektarToolHandler.last_path = self.path
+        _FakeNektarToolHandler.last_auth = self.headers.get("Authorization") or ""
+        if self.path == "/v1/lawbooks":
+            payload = {
+                "count": 4,
+                "shards": ["__access__", "__receipts__", "semir-trail", "urlaub"],
+            }
+        elif self.path.startswith("/v1/offers/discover"):
+            payload = {
+                "ok": True,
+                "hubs": ["https://overlay.nektar.run"],
+                "count": 2,
+                "offers": [
+                    {
+                        "hubUrl": "https://overlay.nektar.run",
+                        "offer": {"id": "berset-generikum", "title": "Bersetol", "verdictPriceSats": 25},
+                    },
+                    {
+                        "hubUrl": "https://overlay.nektar.run",
+                        "offer": {"id": "semir-trail", "title": "Semir Trail", "verdictPriceSats": 25},
+                    },
+                ],
+            }
+        else:
+            payload = {"ok": False, "error": f"unexpected GET {self.path}"}
+        resp = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(resp)))
+        self.end_headers()
+        self.wfile.write(resp)
+
     def do_POST(self) -> None:  # noqa: N802
         length = int(self.headers.get("Content-Length") or "0")
         raw = self.rfile.read(length) if length > 0 else b"{}"
@@ -209,6 +242,52 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
         assert res is not None
         self.assertEqual(res["action"], "block")
         self.assertIn("DENIED", res["message"])
+
+    def test_ledger_list_and_discover_offers_route_to_get_endpoints_and_filter(self) -> None:
+        registered_tools: dict[str, dict] = {}
+
+        class _FakeCtx:
+            def register_hook(self, *a, **kw):
+                return None
+
+            def register_tool(self, *, name, toolset, schema, handler, description="", **kw):
+                registered_tools[name] = {"handler": handler, "schema": schema}
+
+            def register_system_prompt_section(self, *a, **kw):
+                return None
+
+        MOD.register(_FakeCtx())
+
+        # 1. action=list filters out internal __* shards cleanly
+        list_out = json.loads(registered_tools["nektar_ledger"]["handler"]({"action": "list"}))
+        self.assertTrue(list_out["ok"])
+        self.assertEqual(_FakeNektarToolHandler.last_path, "/v1/lawbooks")
+        self.assertEqual(_FakeNektarToolHandler.last_auth, "Bearer tok-secret-123")
+        self.assertEqual(list_out["rulebooks"], ["semir-trail", "urlaub"])
+        self.assertEqual(list_out["count"], 2)
+
+        # 2. action=discover_offers without hubUrl hits GET /v1/offers/discover
+        disc_all = json.loads(registered_tools["nektar_ledger"]["handler"]({"action": "discover_offers"}))
+        self.assertEqual(_FakeNektarToolHandler.last_path, "/v1/offers/discover")
+        self.assertEqual(disc_all["count"], 2)
+
+        # 3. action=discover_offers with offerId filters cleanly
+        disc_one = json.loads(
+            registered_tools["nektar_ledger"]["handler"]({"action": "discover_offers", "offerId": "berset-generikum"})
+        )
+        self.assertEqual(disc_one["count"], 1)
+        self.assertEqual(disc_one["offers"][0]["offer"]["id"], "berset-generikum")
+
+        # 4. nektar_adjudicate with offerId and omitted hubUrl auto-resolves hubUrl
+        adj_out = json.loads(
+            registered_tools["nektar_adjudicate"]["handler"]({
+                "offerId": "berset-generikum",
+                "queryAtom": 'erlaubt("p1","Bersetol")',
+            })
+        )
+        self.assertTrue(adj_out["ok"])
+        self.assertEqual(_FakeNektarToolHandler.last_path, "/v1/tools/adjudicate")
+        self.assertEqual(_FakeNektarToolHandler.last_body["hubUrl"], "https://overlay.nektar.run")
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
 _PAID_OR_CHAIN_LEDGER_ACTIONS = frozenset({
@@ -168,6 +168,131 @@ def mainnet_approval_reason(tool_name: str, tool_args: dict[str, Any]) -> Option
     return None
 
 
+def call_nektar_get(
+    path: str,
+    cfg: dict[str, Any],
+    *,
+    timeout_s: float = 15.0,
+) -> str:
+    """Invoke `GET <loopback><path>` on the local Nektar daemon and return JSON text."""
+    base_url, token = discover_loopback_daemon(cfg)
+    if not base_url:
+        return json.dumps({
+            "ok": False,
+            "error": "Refusing non-loopback Nektar server_url; Nektar tools only talk to local 127.0.0.1/localhost.",
+        })
+    url = f"{base_url}{path}"
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = Request(url, headers=headers, method="GET")
+    try:
+        with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — strictly validated loopback URL
+            return resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
+    except HTTPError as exc:
+        try:
+            body = exc.read(256 * 1024).decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            body = ""
+        if body.strip().startswith("{"):
+            return body
+        return json.dumps({
+            "ok": False,
+            "error": f"Local Nektar daemon returned HTTP {exc.code}: {body.strip() or exc.reason}",
+        })
+    except (URLError, TimeoutError, OSError) as exc:
+        return json.dumps({
+            "ok": False,
+            "error": (
+                f"Local Nektar daemon unreachable at {base_url} ({exc}). "
+                "Install Nektar from https://github.com/kryptokrates/nektar/releases and start it with `nektar serve`."
+            ),
+        })
+
+
+def _resolve_offer_hub_url(offer_id: str, cfg: dict[str, Any]) -> str:
+    """Best-effort lookup of the Hub URL hosting *offer_id* via local `/v1/offers/discover`."""
+    want = (offer_id or "").strip().lower()
+    if not want:
+        return ""
+    raw = call_nektar_get("/v1/offers/discover", cfg, timeout_s=10.0)
+    try:
+        data = json.loads(raw)
+    except Exception:  # noqa: BLE001
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    offers = data.get("offers")
+    if isinstance(offers, list):
+        for off in offers:
+            if not isinstance(off, dict):
+                continue
+            inner = off.get("offer")
+            oid = str(inner.get("id") or "").strip().lower() if isinstance(inner, dict) else ""
+            if oid == want:
+                hub = str(off.get("hubUrl") or "").strip()
+                if hub:
+                    return hub
+    hubs = data.get("hubs")
+    if isinstance(hubs, list) and hubs and isinstance(hubs[0], str):
+        return hubs[0].strip()
+    return ""
+
+
+def _handle_nektar_ledger(args: dict[str, Any], cfg: dict[str, Any], timeout_s: float) -> str:
+    action = str((args or {}).get("action") or "").strip().lower()
+    if action == "list":
+        raw = call_nektar_get("/v1/lawbooks", cfg, timeout_s=min(timeout_s, 15.0))
+        try:
+            data = json.loads(raw)
+        except Exception:  # noqa: BLE001
+            return raw
+        if isinstance(data, dict) and isinstance(data.get("shards"), list):
+            user_shards = sorted(
+                str(s) for s in data["shards"] if isinstance(s, str) and not s.startswith("__")
+            )
+            return json.dumps(
+                {
+                    "ok": True,
+                    "count": len(user_shards),
+                    "rulebooks": user_shards,
+                    "shards": user_shards,
+                },
+                ensure_ascii=False,
+            )
+        return raw
+
+    if action == "discover_offers":
+        hub_url = str((args or {}).get("hubUrl") or "").strip()
+        path = "/v1/offers/discover"
+        if hub_url:
+            path = f"{path}?hubUrl={quote(hub_url, safe='')}"
+        raw = call_nektar_get(path, cfg, timeout_s=min(timeout_s, 20.0))
+        want_id = str((args or {}).get("offerId") or "").strip().lower()
+        if not want_id:
+            return raw
+        try:
+            data = json.loads(raw)
+        except Exception:  # noqa: BLE001
+            return raw
+        if isinstance(data, dict) and isinstance(data.get("offers"), list):
+            filtered = [
+                off
+                for off in data["offers"]
+                if isinstance(off, dict)
+                and str(
+                    (off.get("offer") or {}).get("id") if isinstance(off.get("offer"), dict) else ""
+                ).strip().lower()
+                == want_id
+            ]
+            data["offers"] = filtered
+            data["count"] = len(filtered)
+            return json.dumps(data, ensure_ascii=False)
+        return raw
+
+    return call_nektar_tool("ledger", args, cfg, timeout_s=timeout_s)
+
+
 def call_nektar_tool(
     endpoint_tool: str,
     args: dict[str, Any],
@@ -234,7 +359,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "atoms": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": 'Structured facts, e.g. ["allergy(\\"maya\\",\\"penicillin\\")"]',
+                    "description": 'Ground facts WITHOUT trailing dot, e.g. ["max_budget(\\"urlaub\\", 150)", "banned(\\"casino\\")"]',
                 },
                 "annotation": {"type": "string", "description": "Optional display note"},
                 "entries": {
@@ -266,13 +391,17 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "ledger": {"type": "string", "description": "Rulebook name"},
-                "kind": {"type": "string", "description": "rules (default) | policy"},
+                "kind": {"type": "string", "description": 'Always use "rules" (default). Only use "policy" if explicitly asked.'},
                 "tier": {"type": "integer", "description": "Visibility level (0..100; hard bans must be 0)"},
                 "domain": {"type": "string", "description": "Optional topic group"},
                 "rules": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Rule clauses using :le/:lt/:ge/:gt and !negation",
+                    "description": (
+                        'Clauses ending with a dot ".", UPPERCASE vars, :le/:lt/:ge/:gt (never <=), !negation (never not). '
+                        'Example: ["forbid_spend(Cat) :- input_category(Cat), banned(Cat).", '
+                        '"allow_spend(Amt, Cat) :- input_amount(Amt), input_category(Cat), max_budget(\\"urlaub\\", Max), :le(Amt, Max), !banned(Cat)."]'
+                    ),
                 },
                 "entries": {
                     "type": "array",
@@ -305,12 +434,12 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "ledger": {"type": "string", "description": "Rulebook name"},
-                "queryAtom": {"type": "string", "description": "Question to check (omit when using queries[])"},
-                "prohibitionQueryAtom": {"type": "string", "description": "Optional ban check producing DENIED"},
+                "queryAtom": {"type": "string", "description": 'Concrete ground query WITHOUT variables and WITHOUT trailing dot, e.g. "allow_spend(60, \\"essen\\")" (omit when using queries[])'},
+                "prohibitionQueryAtom": {"type": "string", "description": 'Optional concrete ground ban check producing DENIED, e.g. "forbid_spend(\\"casino\\")"'},
                 "queryFacts": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Temporary input_*/req_*/case_* facts for this check only (not saved)",
+                    "description": 'Temporary input_*/req_*/case_* ground facts WITHOUT trailing dot for this check only, e.g. ["input_amount(60)", "input_category(\\"essen\\")"]',
                 },
                 "queries": {
                     "type": "array",
@@ -361,7 +490,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "ledger",
         "timeout_s": 45.0,
         "description": (
-            "Inspect rulebooks and history, discover public rulebooks on Nektar Hubs, export offline .zip backups, "
+            "List saved local rulebooks (action=list), inspect a rulebook's rules/history, discover public expert "
+            "rulebooks on Nektar Hubs (action=discover_offers — no hubUrl needed), export offline .zip backups, "
             "timestamp changes on-chain, publish/revoke your own rulebook offer, or deploy a full rulebook in one call."
         ),
         "parameters": {
@@ -371,8 +501,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "action": {
                     "type": "string",
                     "description": (
-                        "schema|state|transitions|anchor|export_zip|rotate_epoch|publish_offer|"
-                        "discover_offers|offer_manifest|revoke_offer|deploy_rulebook|instance_dag"
+                        "list|discover_offers|schema|state|transitions|anchor|export_zip|rotate_epoch|publish_offer|"
+                        "offer_manifest|revoke_offer|deploy_rulebook|instance_dag "
+                        "(use list to see all local rulebooks; discover_offers with NO hubUrl searches default public Hubs automatically)"
                     ),
                 },
                 "ledger": {"type": "string", "description": "Rulebook name"},
@@ -415,7 +546,14 @@ def register_nektar_tools(
                 if isinstance(args, dict):
                     merged.update(args)
                 merged.update(kwargs)
-                return call_nektar_tool(ep, merged, load_config_fn(), timeout_s=t_s)
+                cfg = load_config_fn()
+                if ep == "ledger":
+                    return _handle_nektar_ledger(merged, cfg, t_s)
+                if ep == "adjudicate" and merged.get("offerId") and not str(merged.get("hubUrl") or "").strip():
+                    resolved_hub = _resolve_offer_hub_url(str(merged.get("offerId") or ""), cfg)
+                    if resolved_hub:
+                        merged["hubUrl"] = resolved_hub
+                return call_nektar_tool(ep, merged, cfg, timeout_s=t_s)
 
             return _handler
 
