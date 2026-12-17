@@ -545,9 +545,9 @@ def on_transform_llm_output(**kwargs: Any) -> Optional[str]:
     except BaseException as exc:  # noqa: BLE001 — fail-closed if anything breaks while checking receipts
         log.warning("nektar-hermes outbound receipt guard error: %s", exc, exc_info=True)
         return (
-            "⛔ **Nektar Outbound Guard (Fail-Closed):** Diese Antwort enthielt eine Quittung bzw. "
-            f"einen Verifikations-Link, der wegen eines internen Prüffehlers ({type(exc).__name__}) "
-            "nicht kryptografisch bestätigt werden konnte und wurde daher zurückgehalten."
+            "⛔ **Nektar Outbound Guard (Fail-Closed):** This reply referenced a receipt or "
+            f"verification link that could not be cryptographically verified due to an internal "
+            f"verifier error ({type(exc).__name__}), so it was held back."
         )
 
 
@@ -586,7 +586,7 @@ def register(ctx: Any) -> None:
     if hasattr(ctx, "register_memory_provider"):
         ctx.register_memory_provider(NektarMemoryProvider())
     log.info(
-        "nektar-hermes v0.7.1 registered pre_tool_call + pre_llm_call(prefetch=%s) + "
+        "nektar-hermes v0.6.1 registered pre_tool_call + pre_llm_call(prefetch=%s) + "
         "transform_llm_output(hold_stream=%s) + nektar-receipt-integrity + NektarMemoryProvider",
         cfg.get("schema_prefetch_enabled", True),
         hold_stream,

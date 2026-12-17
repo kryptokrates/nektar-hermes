@@ -215,9 +215,9 @@ def guard_llm_output(
         sentinel = f"\x00NEKTAR_BLOCKED_{idx}\x00"
         short = _short_token_label(res.token)
         if kind == "link":
-            replacement = f"[BLOCKED: unverifizierter Quittungs-Link entfernt (`{short}` — {res.reason})]"
+            replacement = f"[BLOCKED: unverified receipt link removed (`{short}` — {res.reason})]"
         else:
-            replacement = f"[BLOCKED: unverifizierte Quittung entfernt (`{short}` — {res.reason})]"
+            replacement = f"[BLOCKED: unverified receipt removed (`{short}` — {res.reason})]"
         placeholders[sentinel] = replacement
         return sentinel
 
@@ -255,10 +255,10 @@ def guard_llm_output(
     )
     warning_banner = (
         "\n\n---\n"
-        "> ⛔ **Nektar Outbound Guard — Gefälschte oder ungültige Quittung blockiert**\n"
-        "> Das Sprachmodell hat eine Quittung bzw. einen Verifikations-Link referenziert, der die "
-        "kryptografische Prüfung durch Nektar **nicht bestanden** hat. Ungültige Quittungen und "
-        "Links wurden vor der Anzeige automatisch entfernt:\n"
+        "> ⛔ **Nektar Outbound Guard — Unverified or fabricated receipt blocked**\n"
+        "> The model referenced a receipt token or verification link that **failed** "
+        "cryptographic verification against Nektar. Invalid receipts and links were stripped "
+        "automatically before display:\n"
         f"{bullet_lines}\n"
     )
     return rewritten + warning_banner, failed_order

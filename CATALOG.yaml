@@ -1,7 +1,38 @@
-# draft — plugin-catalog entry for NousResearch/hermes-agent (community tier)
+# Ready-to-submit Hermes Plugin Catalog entry for NousResearch/hermes-agent :: plugin-catalog/nektar.yaml
+# Replace `sha` with the exact 40-character commit SHA pushed to https://github.com/kryptokrates/nektar-hermes
 name: nektar
-description: Verifiable memory market for agents — bounded payments, escrow, checkable receipts (MCP)
+title: Nektar Robot Judge
 repo: https://github.com/kryptokrates/nektar-hermes
-sha: 52b489da98994623d9386b3b4a23aa30daec82aa
+sha: "<REPLACE_WITH_40_CHAR_COMMIT_SHA>"
+version: "0.6.1"
+description: >-
+  Deterministic Robot Judge & Sovereign MemoryProvider for Hermes Agent: synchronous fail-closed
+  pre_tool_call policy gate, loopback Law Book schema prefetcher (maxTier=25), fail-closed outbound
+  receipt verification guard (blocks fabricated nektarr1.* tokens and /verify links before display),
+  and owner-only encrypted Git memory. Pair with nektar-mcp (subdir: mcp) for the untrusted local
+  Nektar MCP server (assert_fact, commit_rule, adjudicate, verify, ledger).
+  Disclosure — on the main network, paid Hub queries (BRC-105 HTTP 402) and direct on-chain anchoring
+  in the user-installed nektar binary spend real BSV satoshis (bounded by maxPriceSats, SpendGuard,
+  and optional BRC-181 caps; 0-sat sponsored notarization is also available). The plugin itself only
+  calls loopback (127.0.0.1/localhost) for schema prefetch and receipt checks, spawns the user-installed
+  nektar binary (reproducibly built with GitHub SLSA provenance attestations) and local git (with
+  core.hooksPath quarantined) under a stripped environment with zero LLM API keys passed through,
+  and reads/writes ~/.hermes/nektar.json, ~/.hermes/state/nektar-gate.jsonl, ~/.nektar/, and
+  ~/.config/nektar/creds/hermes.cred.json. The local nektar binary communicates with the bare-origin
+  Hubs at https://overlay.nektar.run and https://overlay2.nektar.run and emits optional verification
+  links for https://nektar.run/verify. No self-updater; zero telemetry.
+maintainer: kryptokrates
 tier: community
 category: tools
+docs_url: https://github.com/kryptokrates/nektar-hermes#readme
+requires_hermes: ">=0.23.0"
+readme: true
+platforms: []
+capabilities:
+  provides_tools: []
+  provides_hooks:
+    - pre_tool_call
+    - pre_llm_call
+    - transform_llm_output
+  provides_middleware: []
+  requires_env: []

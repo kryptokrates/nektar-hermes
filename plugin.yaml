@@ -1,19 +1,14 @@
 name: nektar
-version: 0.2.0
+version: 0.6.1
 kind: standalone
 manifest_version: 2
-description: "Nektar Robot Judge & Sovereign MemoryProvider for Hermes — synchronous fail-closed pre_tool_call gate, 2-of-2 BSV Spend Vaults, Judge-gated Just-in-Time bsecret:// Doors, Owner-only verbatim logs, PreCompact ::PROGRESS survival, and unified Console."
+description: "Nektar Robot Judge & Sovereign MemoryProvider for Hermes — synchronous fail-closed pre_tool_call gate, speculative Law Book schema prefetch, outbound receipt verification guard, and encrypted Git memory."
 author: kryptokrates
 license: MIT
 homepage: https://github.com/kryptokrates/nektar
 requires_hermes: ">=0.23.0"
 tags: [safety, policy, bsv, spend-vault, datalog, mangle, ilang, memory, mcp]
-provides_tools:
-  - assert_fact
-  - commit_rule
-  - adjudicate
-  - verify
-  - ledger
 provides_hooks:
   - pre_tool_call
+  - pre_llm_call
   - transform_llm_output

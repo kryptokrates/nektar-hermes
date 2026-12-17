@@ -1,0 +1,33 @@
+# Ready-to-submit Hermes Plugin Catalog entry for NousResearch/hermes-agent :: plugin-catalog/nektar-mcp.yaml
+# Replace `sha` with the exact 40-character commit SHA pushed to https://github.com/kryptokrates/nektar-hermes
+name: nektar-mcp
+title: Nektar MCP (Robot Judge)
+repo: https://github.com/kryptokrates/nektar-hermes
+sha: "<REPLACE_WITH_40_CHAR_COMMIT_SHA>"
+subdir: mcp
+version: "0.6.1"
+description: >-
+  Portable Agent Plugins v1 connector for the local pure-Go Nektar Robot Judge MCP server
+  (assert_fact, commit_rule, adjudicate, verify, ledger) with deterministic Google Mangle rules and
+  offline-verifiable nektarr1.* receipts. Marks the nektar server trust: untrusted with a 500-sat
+  per-chat spend_limit so Hermes asks the user before every write/spend call and fails closed in
+  unattended runs.
+  Disclosure — requires the user-installed nektar binary (v0.6.1+, signed with GitHub SLSA Build
+  Provenance Attestations and SHA256SUMS.ed25519) on PATH. On the main network, paid Hub queries
+  (BRC-105 HTTP 402) and direct on-chain anchoring spend real BSV satoshis (bounded by maxPriceSats,
+  SpendGuard, and optional BRC-181 caps; 0-sat sponsored notarization available when unfunded). The
+  local nektar binary contacts https://overlay.nektar.run and https://overlay2.nektar.run for
+  discovery, anchoring, and reverse-tunnel offers, and generates optional links to
+  https://nektar.run/verify. Local state lives in ~/.nektar/. Zero telemetry.
+maintainer: kryptokrates
+tier: community
+category: tools
+docs_url: https://github.com/kryptokrates/nektar-hermes/tree/master/mcp#readme
+requires_hermes: ">=0.23.0"
+readme: true
+platforms: []
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []

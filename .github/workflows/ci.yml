@@ -19,10 +19,16 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - name: Run Python pre_tool_call fail-closed unit tests & JS installer syntax check
+      - name: Run Python unit tests, manifest checks & JS syntax check
         run: |
           python3 -m unittest -v test_nektar_hermes.py
           python3 -m unittest -v tests/test_memory_provider.py
+          python3 -m unittest -v tests/test_receipt_guard.py
+          python3 -m unittest -v tests/test_schema_prefetch.py
+          python3 -c 'import json; p=json.load(open("mcp/plugin.json")); m=json.load(open("mcp/mcp.json")); assert p["extensions"]["com.nousresearch.hermes"]["servers"]["nektar"]["trust"]=="untrusted"; assert m["mcpServers"]["nektar"]["type"]=="stdio"'
           node --check install.mjs
           grep -q '^name: nektar$' plugin.yaml
           grep -q 'pre_tool_call' plugin.yaml
+          grep -q 'pre_llm_call' plugin.yaml
+          grep -q 'transform_llm_output' plugin.yaml
+          ! grep -q ':latest' install.mjs
