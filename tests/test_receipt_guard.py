@@ -23,11 +23,25 @@ SPEC.loader.exec_module(MOD)
 
 class _FakeVerifierHandler(BaseHTTPRequestHandler):
     valid_tokens: dict[str, str] = {}
+    classified_tokens: dict[str, str] = {}
+    required_bearer: str = ""
 
     def do_GET(self) -> None:  # noqa: N802
         prefix = "/v1/verify/"
         tok = self.path[len(prefix):] if self.path.startswith(prefix) else ""
-        if tok in self.valid_tokens:
+        if tok in self.classified_tokens:
+            auth = self.headers.get("Authorization") or ""
+            if auth == f"Bearer {self.required_bearer}":
+                payload = {"ok": True, "verdict": self.classified_tokens[tok], "receiptToken": tok}
+            else:
+                payload = {
+                    "ok": False,
+                    "verdict": "red",
+                    "reason": "insufficient clearance to verify classified receipt",
+                    "receiptToken": tok,
+                }
+            self.send_response(200)
+        elif tok in self.valid_tokens:
             payload = {"ok": True, "verdict": self.valid_tokens[tok], "receiptToken": tok}
             self.send_response(200)
         else:
@@ -151,6 +165,23 @@ class TestOutboundReceiptGuard(unittest.TestCase):
         self.assertEqual(len(failed), 1)
         self.assertNotIn("nektarr1.VALID_GREEN_TOKEN_1234567890", out)
         self.assertIn("Nektar Outbound Guard", out)
+
+    def test_classified_receipt_uses_loopback_bearer_token(self) -> None:
+        tok = "nektarr1.CLASSIFIED_TIER25_TOKEN_123456"
+        _FakeVerifierHandler.classified_tokens = {tok: "amber"}
+        _FakeVerifierHandler.required_bearer = "loopback-daemon-token-xyz"
+        fake_home = Path(self.tmp.name) / "fake_home"
+        (fake_home / ".nektar" / "main").mkdir(parents=True)
+        (fake_home / ".nektar" / "active-daemon.json").write_text(
+            json.dumps({"url": f"http://127.0.0.1:{self.port}", "authToken": "loopback-daemon-token-xyz"}),
+            encoding="utf-8",
+        )
+        try:
+            with mock.patch.object(Path, "home", return_value=fake_home):
+                self.assertIsNone(MOD.on_transform_llm_output(response_text=f"Verified: receipt: {tok}"))
+        finally:
+            _FakeVerifierHandler.classified_tokens = {}
+            _FakeVerifierHandler.required_bearer = ""
 
     def test_register_wires_hold_stream_and_system_prompt(self) -> None:
         hooks: list[tuple[str, object, dict]] = []

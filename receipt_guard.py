@@ -28,6 +28,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote
 from urllib.request import Request, urlopen
 
+try:
+    from .judge_tools import discover_loopback_daemon
+except ImportError:
+    from judge_tools import discover_loopback_daemon  # type: ignore[no-redef]
+
 # Bare nektarr1.<payload> tokens (at least 8 payload chars so generic docs like `nektarr1.*` are ignored).
 _RE_BARE_TOKEN = re.compile(r"(?<![A-Za-z0-9_.-])(nektarr1\.[A-Za-z0-9_-]{8,})\b")
 
@@ -144,11 +149,15 @@ def verify_receipt_token(
     if not tok or not _VALID_TOKEN_FORMAT.match(tok):
         return ReceiptVerifyResult(token=tok or token, ok=False, verdict="red", reason="malformed receipt token", source="format")
 
-    base_url = str(cfg.get("server_url") or "http://127.0.0.1:18420").strip().rstrip("/")
+    base_url, bearer_token = discover_loopback_daemon(cfg)
     if not base_url:
-        base_url = "http://127.0.0.1:18420"
+        base_url = str(cfg.get("server_url") or "http://127.0.0.1:18420").strip().rstrip("/") or "http://127.0.0.1:18420"
+        bearer_token = ""
     url = f"{base_url}/v1/verify/{quote(tok, safe='')}"
-    req = Request(url, headers={"Accept": "application/json"}, method="GET")
+    headers = {"Accept": "application/json"}
+    if bearer_token:
+        headers["Authorization"] = f"Bearer {bearer_token}"
+    req = Request(url, headers=headers, method="GET")
     timeout = min(float(cfg.get("timeout_s") or 5.0), 5.0)
     try:
         with urlopen(req, timeout=timeout) as resp:  # noqa: S310 — operator-configured Nektar verifier endpoint
