@@ -237,6 +237,50 @@ def call_nektar_get(
         })
 
 
+def call_nektar_post(
+    path: str,
+    body: dict[str, Any],
+    cfg: dict[str, Any],
+    *,
+    timeout_s: float = 25.0,
+) -> str:
+    """Invoke `POST <loopback><path>` with JSON body on the local Nektar daemon."""
+    base_url, token = discover_loopback_daemon(cfg)
+    if not base_url:
+        return json.dumps({
+            "ok": False,
+            "error": "Refusing non-loopback Nektar server_url; Nektar tools only talk to local 127.0.0.1/localhost.",
+        })
+    url = f"{base_url}{path}"
+    data = json.dumps(body or {}).encode("utf-8")
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = Request(url, data=data, headers=headers, method="POST")
+    try:
+        with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — strictly validated loopback URL
+            return resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
+    except HTTPError as exc:
+        try:
+            err_body = exc.read(256 * 1024).decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            err_body = ""
+        if err_body.strip().startswith("{"):
+            return err_body
+        return json.dumps({
+            "ok": False,
+            "error": f"Local Nektar daemon returned HTTP {exc.code}: {err_body.strip() or exc.reason}",
+        })
+    except (URLError, TimeoutError, OSError) as exc:
+        return json.dumps({
+            "ok": False,
+            "error": (
+                f"Local Nektar daemon unreachable at {base_url} ({exc}). "
+                "Install Nektar from https://github.com/kryptokrates/nektar/releases and start it with `nektar serve`."
+            ),
+        })
+
+
 def _resolve_offer_hub_url(offer_id: str, cfg: dict[str, Any]) -> str:
     """Best-effort lookup of the Hub URL hosting *offer_id* via local `/v1/offers/discover`."""
     want = (offer_id or "").strip().lower()

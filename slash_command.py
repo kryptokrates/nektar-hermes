@@ -20,21 +20,23 @@ from typing import Any, Callable, Optional
 from urllib.parse import quote
 
 try:
-    from .judge_tools import call_nektar_get, discover_loopback_daemon
+    from .judge_tools import call_nektar_get, call_nektar_post, discover_loopback_daemon
     from .receipt_guard import verify_receipt_token
 except ImportError:
-    from judge_tools import call_nektar_get, discover_loopback_daemon  # type: ignore[no-redef]
+    from judge_tools import call_nektar_get, call_nektar_post, discover_loopback_daemon  # type: ignore[no-redef]
     from receipt_guard import verify_receipt_token  # type: ignore[no-redef]
 
 _VALID_SHARD_RE = re.compile(r"^[A-Za-z0-9._/-]{1,80}$")
 _TOKEN_PREFIX = "nektarr1."
+_SYNC_TOKEN_PREFIX = "nektarsync1."
 
 _MENU_CHOICES: list[dict[str, str]] = [
     {"value": "status", "label": "Status & Dashboard", "description": "Local daemon, network, wallet & console URL"},
     {"value": "list", "label": "My rulebooks", "description": "List saved local rulebooks"},
+    {"value": "sync", "label": "Multi-device sync", "description": "Sync rulebooks across laptops (0 sats, E2E encrypted)"},
     {"value": "hubs", "label": "Find public experts", "description": "Discover rulebooks on public Nektar Hubs"},
     {"value": "examples", "label": "How to add or check rules", "description": "Quick everyday chat prompts"},
-    {"value": "help", "label": "All /nektar commands", "description": "Show subcommands including receipt verification"},
+    {"value": "help", "label": "All /nektar commands", "description": "Show subcommands including receipt verification & sync"},
 ]
 
 
@@ -56,10 +58,11 @@ def _offline_notice(base_url: str, err: str = "") -> str:
 
 def _format_help() -> str:
     return (
-        "**Nektar (`/nektar`) — Instant read-only commands:**\n"
+        "**Nektar (`/nektar`) — Instant local commands (0 LLM tokens):**\n"
         "- `/nektar` — Open interactive menu\n"
         "- `/nektar status` — Daemon health, network, wallet & local dashboard URL\n"
         "- `/nektar list` *(alias: `bücher`)* — List your saved local rulebooks\n"
+        "- `/nektar sync` — Multi-device real-time sync (`sync pair`, `sync join <code...>`, `sync now`, `sync revoke <device>`)\n"
         "- `/nektar hubs` *(alias: `experten`)* — Discover public expert rulebooks on Nektar Hubs\n"
         "- `/nektar show <name>` *(alias: `regeln`)* — Inspect public rules & inputs of a rulebook (Tier ≤ 25)\n"
         "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a receipt token\n"
@@ -266,6 +269,124 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
     )
 
 
+def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
+    base_url, _ = discover_loopback_daemon(cfg)
+    if not base_url:
+        return "Refusing non-loopback `server_url`. Nektar only talks to local `127.0.0.1` / `localhost`."
+
+    text = (rest or "").strip()
+    parts = text.split(None, 1) if text else ["status"]
+    sub = parts[0].strip().lower()
+    arg = parts[1].strip() if len(parts) > 1 else ""
+
+    # Convenience: `/nektar sync nektarsync1...` behaves like `/nektar sync join nektarsync1...`.
+    if sub.startswith(_SYNC_TOKEN_PREFIX):
+        arg = parts[0].strip()
+        sub = "join"
+
+    if sub in ("status", "devices", "info"):
+        data = _parse_json_dict(call_nektar_get("/v1/sync/status", cfg, timeout_s=8.0))
+        if not data or data.get("ok") is False:
+            return _offline_notice(base_url, str((data or {}).get("error") or ""))
+        st = data.get("status") if isinstance(data.get("status"), dict) else data
+        if not st.get("paired"):
+            return (
+                "**Nektar Multi-Device Sync (Not Paired Yet)**\n"
+                "Sync all your rulebooks automatically between laptops in real time (**0 sats**, end-to-end encrypted):\n"
+                "1. Run `/nektar sync pair` on this laptop to get a 10-minute pairing code.\n"
+                "2. Paste `/nektar sync join <code...>` on your second laptop."
+            )
+        live = "Live (SSE)" if st.get("sseConnected") else "Connecting…"
+        hub_url = str(st.get("activeHub") or ((st.get("hubUrls") or [""])[0]))
+        devices = st.get("devices") if isinstance(st.get("devices"), list) else []
+        lines = [
+            "**Nektar Multi-Device Sync**",
+            f"- **State:** {live} · Epoch `{st.get('epoch', 1)}` · Mode `{st.get('transport', 'ring')}` (0 sats)",
+            f"- **Active Hub:** `{hub_url or 'default'}`",
+            f"- **Synced rulebooks:** {st.get('syncedShards', 0)} · **Devices:** {len(devices)}",
+        ]
+        local_id = str(st.get("localDeviceId") or "")
+        for d in devices[:10]:
+            if not isinstance(d, dict):
+                continue
+            did = str(d.get("deviceId") or "")
+            lbl = str(d.get("label") or did or "device")
+            badge = "REVOKED" if d.get("revokedAt") else ("this laptop" if did == local_id else "paired")
+            lines.append(f"  - **{lbl}** (`{did}`) — *{badge}*")
+        conflicts = st.get("conflicts") if isinstance(st.get("conflicts"), list) else []
+        if conflicts:
+            lines.append(f"- **Conflicts ({len(conflicts)}):** " + "; ".join(str(c.get("reason") or "") for c in conflicts[:3]))
+        if st.get("lastError"):
+            lines.append(f"- **Last notice:** {st.get('lastError')}")
+        lines.append("\nCommands: `/nektar sync pair` · `/nektar sync now` · `/nektar sync revoke <device-id>`")
+        return "\n".join(lines)
+
+    if sub in ("pair", "koppeln"):
+        body: dict[str, Any] = {}
+        if arg:
+            body["label"] = arg
+        data = _parse_json_dict(call_nektar_post("/v1/sync/pair", body, cfg, timeout_s=25.0))
+        if not data or data.get("ok") is False:
+            return f"Could not create sync pairing code: {(data or {}).get('error') or 'daemon error'}"
+        tok = str(data.get("token") or "")
+        return (
+            "**Multi-Device Pairing Code (valid 10 minutes · 0 sats · E2E encrypted):**\n"
+            f"`{tok}`\n\n"
+            "On your second laptop, run in Hermes chat:\n"
+            f"`/nektar sync join {tok}`\n"
+            "*(Or in terminal: `nektar sync join <code...>`. Both laptops keep separate wallets and sync automatically.)*"
+        )
+
+    if sub in ("join", "beitreten"):
+        tok = arg.strip().strip("`'\"")
+        if not tok:
+            return "Usage: `/nektar sync join <nektarsync1...>`"
+        data = _parse_json_dict(call_nektar_post("/v1/sync/join", {"token": tok}, cfg, timeout_s=30.0))
+        if not data or data.get("ok") is False:
+            return f"Could not join sync group: {(data or {}).get('error') or 'daemon error'}"
+        res = data.get("result") if isinstance(data.get("result"), dict) else {}
+        applied = res.get("appliedShards") if isinstance(res.get("appliedShards"), list) else []
+        st = data.get("status") if isinstance(data.get("status"), dict) else {}
+        hub_url = str(res.get("activeHub") or st.get("activeHub") or "")
+        shard_list = ", ".join(f"`{s}`" for s in applied) if applied else "*(none yet — live sync active)*"
+        return (
+            "**Paired & Live Multi-Device Sync Active!**\n"
+            f"- **Hub:** `{hub_url or 'default'}` (0 sats, E2E encrypted)\n"
+            f"- **Synced rulebooks ({len(applied)}):** {shard_list}\n"
+            "Any new rule or fact saved on either laptop now syncs automatically in real time."
+        )
+
+    if sub in ("now", "pull", "push", "jetzt"):
+        data = _parse_json_dict(call_nektar_post("/v1/sync/now", {}, cfg, timeout_s=30.0))
+        if not data or data.get("ok") is False:
+            return f"Sync failed: {(data or {}).get('error') or 'daemon error'}"
+        res = data.get("result") if isinstance(data.get("result"), dict) else {}
+        pushed = int(res.get("pushedShards") or 0)
+        pulled = int(res.get("pulledFrames") or 0)
+        applied = res.get("appliedShards") if isinstance(res.get("appliedShards"), list) else []
+        return (
+            f"**Sync Complete** (`{res.get('activeHub') or 'Hub'}`)\n"
+            f"- Pushed **{pushed}** rulebook update(s) · Pulled **{pulled}** frame(s) · Applied **{len(applied)}** rulebook(s)."
+        )
+
+    if sub in ("revoke", "sperren"):
+        target = arg.strip().strip("`'\"")
+        if not target:
+            return "Usage: `/nektar sync revoke <device-id>` (run `/nektar sync` to list device IDs)."
+        data = _parse_json_dict(call_nektar_post("/v1/sync/revoke", {"target": target}, cfg, timeout_s=20.0))
+        if not data or data.get("ok") is False:
+            return f"Could not revoke device `{target}`: {(data or {}).get('error') or 'daemon error'}"
+        rot = data.get("rotation") if isinstance(data.get("rotation"), dict) else {}
+        return (
+            f"**Device Revoked:** `{rot.get('revokedDeviceId') or target}`\n"
+            f"- Sync key rotated to **epoch {rot.get('newEpoch', '?')}** — the revoked device can no longer decrypt future updates."
+        )
+
+    return (
+        "Usage: `/nektar sync [status | pair | join <nektarsync1...> | now | revoke <device-id>]`"
+    )
+
+
 def handle_nektar_command(
     raw_args: str,
     *,
@@ -295,10 +416,16 @@ def handle_nektar_command(
 
     if parts[0].strip().startswith(_TOKEN_PREFIX) or "/verify#nektarr1." in parts[0]:
         return _cmd_verify(parts[0].strip(), cfg, env_fn=env_fn)
+    if parts[0].strip().startswith(_SYNC_TOKEN_PREFIX):
+        return _cmd_sync("join " + parts[0].strip(), cfg)
     if cmd in ("status", "info", "health", "dashboard"):
         return _cmd_status(cfg)
     if cmd in ("list", "ls", "rulebooks", "books", "buecher", "bücher", "regelbuecher", "regelbücher"):
         return _cmd_list(cfg)
+    if cmd in ("sync", "pair", "devices", "geraete", "geräte"):
+        if cmd == "pair":
+            return _cmd_sync("pair " + rest, cfg)
+        return _cmd_sync(rest, cfg)
     if cmd in ("hubs", "hub", "experts", "expert", "offers", "experten", "discover"):
         return _cmd_hubs(cfg)
     if cmd in ("show", "inspect", "rules", "regeln", "schema"):
@@ -338,8 +465,8 @@ def register_nektar_command(
     reg(
         "nektar",
         _handler,
-        description="Nektar rules, public Hubs & receipt verifier (status | list | hubs | show | verify)",
-        args_hint="[status|list|hubs|show <name>|verify <nektarr1...>]",
+        description="Nektar rules, multi-device sync, Hubs & receipt verifier (status | list | sync | hubs | show | verify)",
+        args_hint="[status|list|sync|hubs|show <name>|verify <nektarr1...>]",
         argument_mode="mixed",
     )
     return True

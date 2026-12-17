@@ -74,6 +74,24 @@ class _FakeNektarSlashHandler(BaseHTTPRequestHandler):
                     "25": ['can_run(R, A, B) :- ultrarunner(R), reachable(A, B), !thunderstorm_active("global").'],
                 },
             }
+        elif self.path == "/v1/sync/status":
+            payload = {
+                "ok": True,
+                "status": {
+                    "paired": True,
+                    "sseConnected": True,
+                    "activeHub": "https://overlay.nektar.run",
+                    "groupId": "grp1234",
+                    "localDeviceId": "dev-win",
+                    "epoch": 1,
+                    "transport": "ring",
+                    "syncedShards": 2,
+                    "devices": [
+                        {"deviceId": "dev-win", "label": "windows-laptop", "pubHex": "02aaaa"},
+                        {"deviceId": "dev-ubu", "label": "ubuntu-laptop", "pubHex": "02bbbb"},
+                    ],
+                },
+            }
         else:
             self.send_response(404)
             body = json.dumps({"ok": False, "error": f"not found: {self.path}"}).encode("utf-8")
@@ -96,11 +114,34 @@ class _FakeNektarSlashHandler(BaseHTTPRequestHandler):
         _FakeNektarSlashHandler.last_post_path = self.path
         _FakeNektarSlashHandler.last_auth = self.headers.get("Authorization") or ""
         body = json.loads(raw.decode("utf-8"))
-        tok = str(body.get("token") or "")
-        if tok == "nektarr1.ValidToken1234567890":
-            payload = {"ok": True, "verdict": "green", "reason": "SPV anchored"}
+        if self.path == "/v1/sync/pair":
+            payload = {
+                "ok": True,
+                "token": "nektarsync1.TestPairTokenXYZ",
+                "status": {"paired": True, "epoch": 1},
+            }
+        elif self.path == "/v1/sync/join":
+            payload = {
+                "ok": True,
+                "result": {"activeHub": "https://overlay.nektar.run", "appliedShards": ["semir-trail", "urlaub"]},
+                "status": {"paired": True, "sseConnected": True, "activeHub": "https://overlay.nektar.run"},
+            }
+        elif self.path == "/v1/sync/now":
+            payload = {
+                "ok": True,
+                "result": {"activeHub": "https://overlay.nektar.run", "pushedShards": 1, "pulledFrames": 2, "appliedShards": ["semir-trail"]},
+            }
+        elif self.path == "/v1/sync/revoke":
+            payload = {
+                "ok": True,
+                "rotation": {"revokedDeviceId": body.get("target"), "newEpoch": 2},
+            }
         else:
-            payload = {"ok": False, "verdict": "red", "reason": "receipt not found"}
+            tok = str(body.get("token") or "")
+            if tok == "nektarr1.ValidToken1234567890":
+                payload = {"ok": True, "verdict": "green", "reason": "SPV anchored"}
+            else:
+                payload = {"ok": False, "verdict": "red", "reason": "receipt not found"}
         resp = json.dumps(payload).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -243,6 +284,33 @@ class TestNektarSlashCommand(unittest.TestCase):
         self.assertIn("Invalid rulebook name", bad1)
         bad2 = h("show __access__")
         self.assertIn("Invalid rulebook name", bad2)
+
+    def test_sync_subcommands_pair_join_now_revoke(self) -> None:
+        commands, _, _ = self._register_and_get_command()
+        h = commands["nektar"]["handler"]
+
+        st = h("sync")
+        self.assertIn("Live (SSE)", st)
+        self.assertIn("windows-laptop", st)
+        self.assertIn("ubuntu-laptop", st)
+
+        paired = h("sync pair")
+        self.assertIn("nektarsync1.TestPairTokenXYZ", paired)
+        self.assertIn("/nektar sync join", paired)
+
+        joined = h("sync join nektarsync1.TestPairTokenXYZ")
+        self.assertIn("semir-trail", joined)
+        self.assertIn("Paired & Live", joined)
+
+        joined_bare = h("nektarsync1.TestPairTokenXYZ")
+        self.assertIn("Paired & Live", joined_bare)
+
+        now_out = h("sync now")
+        self.assertIn("Pushed **1**", now_out)
+
+        rev = h("sync revoke dev-ubu")
+        self.assertIn("epoch 2", rev)
+        self.assertIn("dev-ubu", rev)
 
     def test_verify_explicit_and_bare_token_and_free_text_hint(self) -> None:
         commands, _, _ = self._register_and_get_command()
