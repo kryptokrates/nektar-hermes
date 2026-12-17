@@ -15,9 +15,11 @@ A lightweight [Hermes Agent](https://hermes-agent.nousresearch.com) (`>=0.23.0`)
 ## Quick Install
 
 1. **Install the signed `nektar` v0.6.1 binary** (reproducibly built with GitHub SLSA Build Provenance Attestations, `SHA256SUMS.ed25519`, and Cosign):
-   - **macOS / Linux:** `curl -fsSL https://nektar.run/install.sh | sh`
-   - **Windows (PowerShell):** `irm https://nektar.run/install.ps1 | iex`
-   - Or download directly from [github.com/kryptokrates/nektar/releases/tag/v0.6.1](https://github.com/kryptokrates/nektar/releases/tag/v0.6.1) and verify with `gh attestation verify`.
+   - Download the archive for your platform (`linux-amd64`, `linux-arm64`, `darwin-arm64`, `darwin-amd64`, `windows-amd64`) and `SHA256SUMS` from [github.com/kryptokrates/nektar/releases/tag/v0.6.1](https://github.com/kryptokrates/nektar/releases/tag/v0.6.1) (or see [nektar.run](https://nektar.run) for platform install guides).
+   - Verify provenance before running:
+     ```bash
+     gh attestation verify nektar-*.tar.gz --repo kryptokrates/nektar
+     ```
 2. **Install the Hermes plugins:**
    ```bash
    hermes plugins install nektar --enable
