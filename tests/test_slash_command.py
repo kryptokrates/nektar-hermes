@@ -74,6 +74,13 @@ class _FakeNektarSlashHandler(BaseHTTPRequestHandler):
                     "25": ['can_run(R, A, B) :- ultrarunner(R), reachable(A, B), !thunderstorm_active("global").'],
                 },
             }
+        elif self.path == "/v1/verify/nektarr1.ValidToken1234567890?format=bundle":
+            payload = {
+                "version": "1",
+                "receiptToken": "nektarr1.ValidToken1234567890",
+                "verdict": "PROVEN",
+                "answer": "Allowed by rulebook.",
+            }
         elif self.path == "/v1/sync/status":
             payload = {
                 "ok": True,
@@ -339,6 +346,24 @@ class TestNektarSlashCommand(unittest.TestCase):
         hint = h("merke mir 150 euro urlaubsbudget")
         self.assertIn("normal chat without `/nektar`", hint)
         self.assertIn("merke mir 150 euro urlaubsbudget", hint)
+
+    def test_share_and_doctor_subcommands(self) -> None:
+        import base64
+        import zlib
+
+        commands, _, _ = self._register_and_get_command()
+        h = commands["nektar"]["handler"]
+
+        shared = h("share nektarr1.ValidToken1234567890")
+        self.assertIn("https://nektar.run/verify#bundle=", shared)
+        b64 = shared.split("https://nektar.run/verify#bundle=", 1)[1].splitlines()[0].strip()
+        pad = "=" * ((4 - len(b64) % 4) % 4)
+        decoded = json.loads(zlib.decompress(base64.urlsafe_b64decode(b64 + pad), -15).decode("utf-8"))
+        self.assertEqual(decoded["receiptToken"], "nektarr1.ValidToken1234567890")
+
+        doc = h("doctor")
+        self.assertIn("Nektar Doctor", doc)
+        self.assertIn("Multi-Device Sync", doc)
 
 
 if __name__ == "__main__":

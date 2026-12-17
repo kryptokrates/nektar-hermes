@@ -14,16 +14,32 @@ Security & UX invariants:
 
 from __future__ import annotations
 
+import base64
 import json
 import re
+import zlib
 from typing import Any, Callable, Optional
 from urllib.parse import quote
 
 try:
-    from .judge_tools import call_nektar_get, call_nektar_post, discover_loopback_daemon
+    from .judge_tools import (
+        call_nektar_get,
+        call_nektar_post,
+        discover_loopback_daemon,
+        ensure_local_daemon_running,
+        find_local_nektar_binary,
+        install_command_for_os,
+    )
     from .receipt_guard import verify_receipt_token
 except ImportError:
-    from judge_tools import call_nektar_get, call_nektar_post, discover_loopback_daemon  # type: ignore[no-redef]
+    from judge_tools import (  # type: ignore[no-redef]
+        call_nektar_get,
+        call_nektar_post,
+        discover_loopback_daemon,
+        ensure_local_daemon_running,
+        find_local_nektar_binary,
+        install_command_for_os,
+    )
     from receipt_guard import verify_receipt_token  # type: ignore[no-redef]
 
 _VALID_SHARD_RE = re.compile(r"^[A-Za-z0-9._/-]{1,80}$")
@@ -48,11 +64,24 @@ def _parse_json_dict(raw: str) -> Optional[dict[str, Any]]:
         return None
 
 
-def _offline_notice(base_url: str, err: str = "") -> str:
+def _fmt_bytes(n: int) -> str:
+    if n < 1024:
+        return f"{n} B"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / (1024 * 1024):.2f} MB"
+
+
+def _offline_notice(base_url: str, err: str = "", cfg: Optional[dict[str, Any]] = None) -> str:
     detail = f"\nDetail: {err}" if err else ""
+    exe = find_local_nektar_binary(cfg or {})
+    if exe:
+        action = f"Run `/nektar start` (or `nektar up` in terminal) to launch your local Nektar engine (`{exe}`)."
+    else:
+        action = f"Install Nektar in one line:\n`{install_command_for_os()}`\n*(or see https://nektar.run)*"
     return (
         f"Nektar daemon is not reachable at {base_url or 'http://127.0.0.1:18420'}.{detail}\n"
-        "Start it locally with `nektar serve` (install: https://github.com/kryptokrates/nektar/releases)."
+        f"{action}"
     )
 
 
@@ -66,6 +95,8 @@ def _format_help() -> str:
         "- `/nektar hubs` *(alias: `experten`)* — Discover public expert rulebooks on Nektar Hubs\n"
         "- `/nektar show <name>` *(alias: `regeln`)* — Inspect public rules & inputs of a rulebook (Tier ≤ 25)\n"
         "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a receipt token\n"
+        "- `/nektar share <nektarr1...>` — Build a self-contained offline verification link (`nektar.run/verify#bundle=...`) anyone can check in their browser\n"
+        "- `/nektar start` · `/nektar doctor` — Start the local daemon or run a full health check\n"
         "- `/nektar examples` — Everyday chat prompts for adding/checking rules\n\n"
         "To create rules, check actions with receipts, consult a paid expert, or publish a rulebook, "
         "just ask directly in normal chat."
@@ -259,7 +290,8 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
             f"**Receipt Verification: {badge}**\n"
             f"- **Token:** `{res.token}`\n"
             f"- **Reason:** {res.reason}\n"
-            f"- **Verify online/offline:** https://nektar.run/verify#{res.token}\n"
+            f"- **Inspect locally:** http://127.0.0.1:18420/verify#{res.token}\n"
+            f"- **Share with someone else:** run `/nektar share {res.token}` for a self-contained browser link\n"
             "_Note: Proofs show a record was committed, unaltered, and derivable from the locked rulebook — not that external facts are objectively true._"
         )
     return (
@@ -267,6 +299,90 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
         f"- **Token:** `{res.token}`\n"
         f"- **Reason:** {res.reason}"
     )
+
+
+def _cmd_share(token_arg: str, cfg: dict[str, Any]) -> str:
+    tok = (token_arg or "").strip().strip("`'\"")
+    for marker in ("#nektarr1.", "?r=nektarr1.", "token=nektarr1.", "/v1/verify/nektarr1."):
+        if marker in tok:
+            tok = "nektarr1." + tok.split(marker, 1)[1]
+            break
+    if not tok.startswith(_TOKEN_PREFIX):
+        return "Usage: `/nektar share <nektarr1...>` — creates a zero-upload browser link anyone can verify offline."
+    base_url, _ = discover_loopback_daemon(cfg)
+    if not base_url:
+        return "Refusing non-loopback `server_url`. Nektar only talks to local `127.0.0.1` / `localhost`."
+    raw = call_nektar_get(f"/v1/verify/{quote(tok, safe='')}?format=bundle", cfg, timeout_s=10.0)
+    data = _parse_json_dict(raw)
+    if not data or data.get("ok") is False or data.get("error"):
+        return f"Could not export shareable proof for `{tok}`: {(data or {}).get('error') or 'receipt not found locally'}"
+    compact = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    comp = zlib.compressobj(level=9, wbits=-15)
+    deflated = comp.compress(compact) + comp.flush()
+    if len(deflated) > 16 * 1024:
+        return (
+            f"This proof bundle is too large for a URL link ({_fmt_bytes(len(deflated))} compressed).\n"
+            f"Export it as a `.receipt.json` file in your local console ({base_url}/verify#{tok}) and share the file directly."
+        )
+    b64 = base64.urlsafe_b64encode(deflated).decode("ascii").rstrip("=")
+    url = f"https://nektar.run/verify#bundle={b64}"
+    return (
+        "**Shareable Offline Verification Link (zero server upload — verified 100% in recipient's browser):**\n"
+        f"{url}\n\n"
+        f"*(Public/redacted proof only — private Tier-80 secrets are never included; {_fmt_bytes(len(deflated))} compressed.)*"
+    )
+
+
+def _cmd_start(cfg: dict[str, Any]) -> str:
+    base_url, _ = discover_loopback_daemon(cfg)
+    if not base_url:
+        return "Refusing non-loopback `server_url`. Nektar only talks to local `127.0.0.1` / `localhost`."
+    health = _parse_json_dict(call_nektar_get("/healthz", cfg, timeout_s=2.5))
+    if health and health.get("ok") is True:
+        return f"**Nektar is already running** at `{base_url}` (`v{health.get('version', '0.1.0')}` · {health.get('network', 'main')})."
+    ok, info = ensure_local_daemon_running(cfg, base_url, force=True, wait_s=8.0)
+    if ok:
+        return f"**Nektar started cleanly!** Console: {base_url} (`{info}`). Run `/nektar status` to inspect."
+    return f"Could not start Nektar automatically: {info}"
+
+
+def _cmd_doctor(cfg: dict[str, Any]) -> str:
+    base_url, _ = discover_loopback_daemon(cfg)
+    if not base_url:
+        return "Refusing non-loopback `server_url`. Nektar only talks to local `127.0.0.1` / `localhost`."
+    health = _parse_json_dict(call_nektar_get("/healthz", cfg, timeout_s=4.0))
+    if not health or health.get("ok") is False:
+        return "**Nektar Doctor — Daemon Offline**\n" + _offline_notice(base_url, str((health or {}).get("error") or ""), cfg)
+
+    status = _parse_json_dict(call_nektar_get("/v1/status", cfg, timeout_s=5.0)) or {}
+    sync_raw = _parse_json_dict(call_nektar_get("/v1/sync/status", cfg, timeout_s=5.0)) or {}
+    sync_st = sync_raw.get("status") if isinstance(sync_raw.get("status"), dict) else {}
+    bal = status.get("balanceSats")
+    fund_addr = str(status.get("fundAddress") or "").strip()
+
+    lines = [
+        f"**Nektar Doctor** (`{base_url}`)",
+        f"- **Daemon:** OK (`v{health.get('version', '0.1.0')}` · {health.get('network', 'main')})",
+    ]
+    if isinstance(bal, int):
+        if bal > 0:
+            lines.append(f"- **Wallet:** OK ({bal:,} sats ready for paid Hub experts & direct anchors)")
+        else:
+            tip = f" — send even $0.10 BSV to `{fund_addr}` or connect BSV Desktop in Console" if fund_addr else ""
+            lines.append(f"- **Wallet:** 0 sats *(local rules, free sponsored timestamps & sync work at 0 sats{tip})*")
+    if sync_st.get("paired"):
+        p2p = sync_st.get("p2p") if isinstance(sync_st.get("p2p"), dict) else {}
+        direct_cnt = int(p2p.get("connectedDirect") or 0)
+        conflicts = len(sync_st.get("conflicts") or [])
+        last_err = sync_st.get("lastError")
+        if conflicts == 0 and not last_err:
+            lines.append(f"- **Multi-Device Sync:** OK ({direct_cnt} direct P2P peer(s) · {sync_st.get('syncedShards', 0)} rulebooks · 0 conflicts)")
+        else:
+            lines.append(f"- **Multi-Device Sync:** Attention ({conflicts} conflict(s), notice: `{last_err or 'none'}`)")
+    else:
+        lines.append("- **Multi-Device Sync:** Not paired *(optional — run `/nektar sync pair` to link a 2nd laptop)*")
+    lines.append(f"- **Local Console:** {base_url}")
+    return "\n".join(lines)
 
 
 def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
@@ -312,7 +428,7 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
         lines = [
             "**Nektar Multi-Device Sync**",
             f"- **State:** {live} · Epoch `{st.get('epoch', 1)}` · Mode `{st.get('transport', 'auto')}`",
-            f"- **Traffic:** Direct P2P `{direct_sent}` B sent / `{direct_recv}` B recv · Hub fallback `{hub_sent}` B sent",
+            f"- **Traffic:** Direct P2P `{_fmt_bytes(direct_sent)}` sent / `{_fmt_bytes(direct_recv)}` recv · Hub fallback `{_fmt_bytes(hub_sent)}` sent",
             f"- **Rendezvous Hub:** `{hub_url or 'LAN-only (no Hub)'}`",
             f"- **Synced rulebooks:** {st.get('syncedShards', 0)} · **Devices:** {len(devices)}",
         ]
@@ -415,8 +531,8 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
 
     if sub in ("mode", "modus"):
         mode_val = arg.strip().lower()
-        if mode_val not in ("auto", "p2p", "ring", "blogs"):
-            return "Usage: `/nektar sync mode <auto | p2p | ring | blogs>` (`auto` = direct P2P first + Hub fallback; `p2p` = strictly zero-Hub direct)."
+        if mode_val not in ("auto", "p2p", "ring"):
+            return "Usage: `/nektar sync mode <auto | p2p | ring>` (`auto` = direct P2P first + Hub fallback; `p2p` = strictly zero-Hub direct; `ring` = Hub mailbox only)."
         data = _parse_json_dict(call_nektar_post("/v1/sync/config", {"transport": mode_val}, cfg, timeout_s=15.0))
         if not data or data.get("ok") is False:
             return f"Could not change sync mode: {(data or {}).get('error') or 'daemon error'}"
@@ -472,6 +588,12 @@ def handle_nektar_command(
         return _cmd_show(rest, cfg)
     if cmd in ("verify", "check-receipt", "pruefen", "prüfen"):
         return _cmd_verify(rest, cfg, env_fn=env_fn)
+    if cmd in ("share", "teilen", "link"):
+        return _cmd_share(rest, cfg)
+    if cmd in ("start", "up", "boot"):
+        return _cmd_start(cfg)
+    if cmd in ("doctor", "diagnose", "checkup"):
+        return _cmd_doctor(cfg)
     if cmd in ("examples", "example", "beispiele"):
         return _format_examples()
     if cmd in ("help", "hilfe", "-h", "--help", "?"):

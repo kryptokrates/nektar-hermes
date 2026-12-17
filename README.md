@@ -11,7 +11,7 @@ Instead of hoping an AI remembers your spending limits or safety rules, Nektar c
 One install (`hermes plugins install nektar --enable`) gives Hermes everything — no second plugin and no manual MCP setup:
 
 1. **`/nektar` Slash Command** (works across Desktop, CLI, TUI, Telegram, Discord, and Slack with zero LLM tokens):
-   - Type `/nektar` for an interactive clickable menu, or run instant read-only subcommands: `/nektar status`, `/nektar list`, `/nektar hubs`, `/nektar show <name>`, `/nektar verify <nektarr1...>`, `/nektar examples`.
+   - Type `/nektar` for an interactive clickable menu, or run instant local subcommands: `/nektar status`, `/nektar list`, `/nektar sync` (`pair`, `join`, `now`, `mode`, `revoke`), `/nektar hubs`, `/nektar show <name>`, `/nektar verify <nektarr1...>`, `/nektar share <nektarr1...>` (zero-upload offline browser proof link), `/nektar start`, `/nektar doctor`, `/nektar examples`.
 2. **5 Built-in Tools** (talk only to your local `nektar` daemon on `127.0.0.1`):
    - `nektar_assert_fact` — save structured facts (budgets, roles, limits, or private notes).
    - `nektar_commit_rule` — add strict yes/no rules and hard prohibitions that higher layers can never bypass.
@@ -28,11 +28,16 @@ One install (`hermes plugins install nektar --enable`) gives Hermes everything �
 
 ## Quick Start
 
-1. **Install the local `nektar` binary** from [github.com/kryptokrates/nektar/releases](https://github.com/kryptokrates/nektar/releases) (or see [nektar.run](https://nektar.run) for setup guides) and verify its provenance before running:
+1. **Install the local `nektar` binary** in one line (macOS / Linux / Windows — auto-verifies SHA-256 + Ed25519 signature and starts in the background):
    ```bash
-   gh attestation verify nektar-*.tar.gz --repo kryptokrates/nektar
-   nektar serve
+   # macOS / Linux
+   curl -fsSL https://nektar.run/install.sh | sh
    ```
+   ```powershell
+   # Windows PowerShell
+   irm https://nektar.run/install.ps1 | iex
+   ```
+   *(Or download manually from [github.com/kryptokrates/nektar/releases](https://github.com/kryptokrates/nektar/releases).)*
 2. **Install and enable the Hermes plugin:**
    ```bash
    hermes plugins install nektar --enable

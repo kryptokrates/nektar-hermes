@@ -11,8 +11,9 @@ description: >-
   action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with a receipt anyone
   can check offline, never an AI guess. If the model ever invents a fake receipt or broken
   verification link, the outbound guard catches and strips it before you see it. Type `/nektar` for
-  an instant read-only menu (`status`, `list`, `hubs`, `show`, `verify`) across Desktop, CLI, and
-  messaging; five tools (nektar_assert_fact, nektar_commit_rule, nektar_adjudicate, nektar_verify,
+  an instant menu (`status`, `list`, `sync`, `hubs`, `show`, `verify`, `share`, `doctor`) across
+  Desktop, CLI, and messaging — including 0-sat end-to-end encrypted multi-device sync and
+  zero-upload shareable browser proof links; five tools (nektar_assert_fact, nektar_commit_rule, nektar_adjudicate, nektar_verify,
   nektar_ledger) let your agent save facts, add rules, check decisions, verify receipts, and
   optionally query rulebooks shared by others for tiny Bitcoin (BSV) micropayments while keeping
   private rules hidden. Works cleanly alongside any Hermes memory provider.

@@ -21,11 +21,18 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
+
+_LAST_AUTOSTART_ATTEMPT: float = 0.0
+_AUTOSTART_COOLDOWN_S: float = 15.0
 
 _PAID_OR_CHAIN_LEDGER_ACTIONS = frozenset({
     "anchor",
@@ -195,6 +202,141 @@ def mainnet_approval_rule_key(tool_name: str, tool_args: dict[str, Any]) -> Opti
     return None
 
 
+def install_command_for_os() -> str:
+    """Return the exact 1-line native install command for the user's OS."""
+    if sys.platform == "win32":
+        return "irm https://nektar.run/install.ps1 | iex"
+    return "curl -fsSL https://nektar.run/install.sh | sh"
+
+
+def find_local_nektar_binary(cfg: dict[str, Any]) -> str:
+    """Locate an installed local `nektar` binary without running anything."""
+    candidates: list[str] = []
+    explicit = str((cfg or {}).get("nektar_bin") or os.environ.get("NEKTAR_BIN") or "").strip()
+    if explicit:
+        candidates.append(explicit)
+    ext = ".exe" if sys.platform == "win32" else ""
+    home = Path.home()
+    local_app = os.environ.get("LOCALAPPDATA") or ""
+    if local_app:
+        candidates.append(str(Path(local_app) / "nektar" / f"nektar{ext}"))
+    candidates.extend([
+        str(home / ".local" / "bin" / f"nektar{ext}"),
+        f"/usr/local/bin/nektar{ext}",
+    ])
+    for cand in candidates:
+        if cand and Path(cand).is_file():
+            return cand
+    found = shutil.which("nektar")
+    return found or ""
+
+
+def ensure_local_daemon_running(
+    cfg: dict[str, Any],
+    base_url: str = "",
+    *,
+    force: bool = False,
+    wait_s: float = 5.0,
+) -> tuple[bool, str]:
+    """Best-effort detached auto-start of a locally installed `nektar` daemon on default loopback ports.
+
+    Never downloads binaries, never passes Hermes LLM API keys into the child process, and honors a
+    15-second cooldown unless `force=True` (e.g. explicit `/nektar start`).
+    """
+    global _LAST_AUTOSTART_ATTEMPT
+    if not force:
+        if os.environ.get("NEKTAR_NO_AUTOSTART") == "1" or (cfg or {}).get("auto_start_daemon") is False:
+            return False, "auto-start disabled"
+        parsed = urlparse(base_url or "http://127.0.0.1:18420")
+        if parsed.port not in (None, 18420, 18430):
+            return False, "custom server_url port"
+        now = time.monotonic()
+        if _LAST_AUTOSTART_ATTEMPT and (now - _LAST_AUTOSTART_ATTEMPT) < _AUTOSTART_COOLDOWN_S:
+            return False, "cooldown active"
+        _LAST_AUTOSTART_ATTEMPT = now
+
+    exe = find_local_nektar_binary(cfg)
+    if not exe:
+        return False, f"nektar binary not installed — install with `{install_command_for_os()}`"
+
+    # Minimal environment: strictly exclude LLM API keys / provider secrets.
+    safe_keys = ("PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT", "TEMP", "TMP", "NEKTAR_NETWORK", "NEKTAR_WALLET", "NEKTAR_DATA_DIR")
+    child_env = {k: v for k, v in os.environ.items() if k in safe_keys}
+    cmd = [exe, "up", "--no-open"]
+    try:
+        kwargs: dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "env": child_env,
+        }
+        if sys.platform == "win32":
+            kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen(cmd, **kwargs)  # noqa: S603 — validated local nektar binary, no shell
+    except OSError as exc:
+        return False, f"failed to launch {exe}: {exc}"
+
+    check_url = (base_url or "http://127.0.0.1:18420").rstrip("/") + "/healthz"
+    deadline = time.monotonic() + max(1.0, wait_s)
+    while time.monotonic() < deadline:
+        try:
+            with urlopen(Request(check_url, headers={"Accept": "application/json"}), timeout=1.0) as resp:  # noqa: S310
+                if resp.status == 200:
+                    return True, exe
+        except Exception:  # noqa: BLE001
+            time.sleep(0.2)
+    return False, f"started `{exe} up`, still warming up — retry in a moment"
+
+
+def _offline_error_json(base_url: str, exc: Exception, cfg: dict[str, Any]) -> str:
+    exe = find_local_nektar_binary(cfg)
+    if exe:
+        hint = f"Start it with `/nektar start` or `nektar up` (binary found at {exe})."
+    else:
+        hint = f"Install Nektar in 1 line: `{install_command_for_os()}` (or https://nektar.run)."
+    return json.dumps({
+        "ok": False,
+        "error": f"Local Nektar daemon unreachable at {base_url} ({exc}). {hint}",
+    })
+
+
+def _enrich_insufficient_funds_error(raw: str, cfg: dict[str, Any]) -> str:
+    """Attach plain-English top-up guidance (address + BSV Desktop option) when a paid query lacks sats."""
+    low = (raw or "").lower()
+    if not any(m in low for m in ("insufficient", "not enough", "balance", "payment required", "402", "no spendable")):
+        return raw
+    try:
+        obj = json.loads(raw)
+    except Exception:  # noqa: BLE001
+        return raw
+    if not isinstance(obj, dict) or obj.get("ok") is True or not obj.get("error"):
+        return raw
+    base_url, _ = discover_loopback_daemon(cfg)
+    st_raw = call_nektar_get("/v1/status", cfg, timeout_s=4.0) if base_url else ""
+    fund_addr = ""
+    bal_sats: Optional[int] = None
+    try:
+        st = json.loads(st_raw)
+        if isinstance(st, dict):
+            fund_addr = str(st.get("fundAddress") or "").strip()
+            if isinstance(st.get("balanceSats"), int):
+                bal_sats = st["balanceSats"]
+    except Exception:  # noqa: BLE001
+        pass
+    parts = [f"Your Nektar wallet currently has {bal_sats if bal_sats is not None else 0} sats."]
+    if fund_addr:
+        parts.append(f"Send even $0.10 of BSV (~200,000 sats) to `{fund_addr}` to fund thousands of paid expert checks.")
+    parts.append(f"Or connect BSV Desktop in your local Nektar Console ({base_url or 'http://127.0.0.1:18420'} -> Settings -> Wallet). Local rules and multi-device sync are always 0 sats.")
+    obj["fundingHint"] = " ".join(parts)
+    if fund_addr:
+        obj["fundAddress"] = fund_addr
+    if bal_sats is not None:
+        obj["balanceSats"] = bal_sats
+    return json.dumps(obj)
+
+
 def call_nektar_get(
     path: str,
     cfg: dict[str, Any],
@@ -213,28 +355,34 @@ def call_nektar_get(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = Request(url, headers=headers, method="GET")
-    try:
-        with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — strictly validated loopback URL
-            return resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
-    except HTTPError as exc:
+    for attempt in range(2):
         try:
-            body = exc.read(256 * 1024).decode("utf-8", errors="replace")
-        except Exception:  # noqa: BLE001
-            body = ""
-        if body.strip().startswith("{"):
-            return body
-        return json.dumps({
-            "ok": False,
-            "error": f"Local Nektar daemon returned HTTP {exc.code}: {body.strip() or exc.reason}",
-        })
-    except (URLError, TimeoutError, OSError) as exc:
-        return json.dumps({
-            "ok": False,
-            "error": (
-                f"Local Nektar daemon unreachable at {base_url} ({exc}). "
-                "Install Nektar from https://github.com/kryptokrates/nektar/releases and start it with `nektar serve`."
-            ),
-        })
+            with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — strictly validated loopback URL
+                return resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
+        except HTTPError as exc:
+            try:
+                body = exc.read(256 * 1024).decode("utf-8", errors="replace")
+            except Exception:  # noqa: BLE001
+                body = ""
+            if body.strip().startswith("{"):
+                return body
+            return json.dumps({
+                "ok": False,
+                "error": f"Local Nektar daemon returned HTTP {exc.code}: {body.strip() or exc.reason}",
+            })
+        except (URLError, TimeoutError, OSError) as exc:
+            if attempt == 0:
+                started, _ = ensure_local_daemon_running(cfg, base_url)
+                if started:
+                    base_url, token = discover_loopback_daemon(cfg)
+                    url = f"{base_url}{path}"
+                    headers = {"Accept": "application/json"}
+                    if token:
+                        headers["Authorization"] = f"Bearer {token}"
+                    req = Request(url, headers=headers, method="GET")
+                    continue
+            return _offline_error_json(base_url, exc, cfg)
+    return json.dumps({"ok": False, "error": f"Local Nektar daemon unreachable at {base_url}."})
 
 
 def call_nektar_post(
@@ -257,28 +405,34 @@ def call_nektar_post(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = Request(url, data=data, headers=headers, method="POST")
-    try:
-        with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — strictly validated loopback URL
-            return resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
-    except HTTPError as exc:
+    for attempt in range(2):
         try:
-            err_body = exc.read(256 * 1024).decode("utf-8", errors="replace")
-        except Exception:  # noqa: BLE001
-            err_body = ""
-        if err_body.strip().startswith("{"):
-            return err_body
-        return json.dumps({
-            "ok": False,
-            "error": f"Local Nektar daemon returned HTTP {exc.code}: {err_body.strip() or exc.reason}",
-        })
-    except (URLError, TimeoutError, OSError) as exc:
-        return json.dumps({
-            "ok": False,
-            "error": (
-                f"Local Nektar daemon unreachable at {base_url} ({exc}). "
-                "Install Nektar from https://github.com/kryptokrates/nektar/releases and start it with `nektar serve`."
-            ),
-        })
+            with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — strictly validated loopback URL
+                return resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
+        except HTTPError as exc:
+            try:
+                err_body = exc.read(256 * 1024).decode("utf-8", errors="replace")
+            except Exception:  # noqa: BLE001
+                err_body = ""
+            if err_body.strip().startswith("{"):
+                return err_body
+            return json.dumps({
+                "ok": False,
+                "error": f"Local Nektar daemon returned HTTP {exc.code}: {err_body.strip() or exc.reason}",
+            })
+        except (URLError, TimeoutError, OSError) as exc:
+            if attempt == 0:
+                started, _ = ensure_local_daemon_running(cfg, base_url)
+                if started:
+                    base_url, token = discover_loopback_daemon(cfg)
+                    url = f"{base_url}{path}"
+                    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+                    if token:
+                        headers["Authorization"] = f"Bearer {token}"
+                    req = Request(url, data=data, headers=headers, method="POST")
+                    continue
+            return _offline_error_json(base_url, exc, cfg)
+    return json.dumps({"ok": False, "error": f"Local Nektar daemon unreachable at {base_url}."})
 
 
 def _resolve_offer_hub_url(offer_id: str, cfg: dict[str, Any]) -> str:
@@ -630,7 +784,10 @@ def register_nektar_tools(
                     resolved_hub = _resolve_offer_hub_url(str(merged.get("offerId") or ""), cfg)
                     if resolved_hub:
                         merged["hubUrl"] = resolved_hub
-                return call_nektar_tool(ep, merged, cfg, timeout_s=t_s)
+                res = call_nektar_tool(ep, merged, cfg, timeout_s=t_s)
+                if ep == "adjudicate" and (merged.get("offerId") or merged.get("hubUrl")):
+                    res = _enrich_insufficient_funds_error(res, cfg)
+                return res
 
             return _handler
 
