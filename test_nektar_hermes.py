@@ -92,6 +92,15 @@ class TestNektarHermesPlugin(unittest.TestCase):
     def test_exempt_readonly_tools_pass_without_recursion(self) -> None:
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="ilang", args={"action": "runtime"}))
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="verify", args={"token": "nektarr1.abc"}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="mcp__nektar__verify", args={"token": "nektarr1.abc"}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="mcp__nektar__adjudicate", args={"ledger": "demo", "queryAtom": 'ok("a")'}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="mcp__nektar__ledger", args={"action": "schema", "ledger": "demo"}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="tool_describe", args={"name": "mcp__nektar__adjudicate"}))
+        # Paid Hub adjudicate and mutating ledger actions MUST NOT be exempt!
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__adjudicate", {"hubUrl": "https://overlay.nektar.run", "offerId": "demo"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__ledger", {"action": "publish_offer", "ledger": "demo"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__ledger", {"action": "anchor", "ledger": "demo"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__assert_fact", {"ledger": "demo"}))
 
     def test_fresh_unarmed_install_does_not_brick_hermes(self) -> None:
         with tempfile.TemporaryDirectory() as fresh_home:

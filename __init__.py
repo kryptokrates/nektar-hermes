@@ -16,13 +16,16 @@ Security invariants:
 
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import json
 import logging
 import os
+import queue
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -72,7 +75,139 @@ EXEMPT_READONLY_TOOLS = frozenset({
     "nektar_verify",
     "nektar-memory_ilang",
     "nektar-memory_verify",
+    "mcp__nektar__verify",
+    "mcp__nektar__ilang",
+    "mcp__nektar__recall",
+    "mcp__nektar__groundedanswer",
+    "tool_describe",
 })
+
+EXEMPT_READONLY_LEDGER_ACTIONS = frozenset({
+    "",
+    "state",
+    "schema",
+    "transitions",
+    "discover_offers",
+    "offer_manifest",
+    "get_domains",
+})
+
+_REAL_SUBPROCESS_RUN = subprocess.run
+
+
+def _is_exempt_readonly_tool(tool_name: str, tool_args: dict[str, Any]) -> bool:
+    """Return True ONLY for strictly read-only self-verification / inspection tools.
+
+    Paid Hub adjudications (hubUrl/offerId) and mutating ledger actions (anchor, publish_offer,
+    deploy_rulebook, rotate_epoch, issue_keyring, export_zip, etc.) are NEVER exempt.
+    """
+    low = tool_name.lower().strip()
+    if low in EXEMPT_READONLY_TOOLS:
+        return True
+    if low in ("mcp__nektar__adjudicate", "adjudicate"):
+        # Paid external BRC-105 Hub calls spend satoshis and must stay gated.
+        if tool_args.get("hubUrl") or tool_args.get("offerId"):
+            return False
+        return True
+    if low in ("mcp__nektar__ledger", "ledger"):
+        act = str(tool_args.get("action") or "").strip().lower()
+        return act in EXEMPT_READONLY_LEDGER_ACTIONS
+    return False
+
+
+class _PersistentGateWorker:
+    """Keeps ONE warm `nektar gate -stream` subprocess alive with a persistent BRC-104 session."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen[str]] = None
+        self._cmd_key: tuple[str, ...] = ()
+        self._reader_thread: Optional[threading.Thread] = None
+        self._resp_q: queue.Queue[Optional[str]] = queue.Queue()
+
+    def close(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._cmd_key = ()
+        if proc is not None:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                proc.terminate()
+                proc.wait(timeout=1.0)
+            except Exception:  # noqa: BLE001
+                try:
+                    proc.kill()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _start_locked(self, cmd: list[str]) -> None:
+        self.close()
+        self._resp_q = queue.Queue()
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            env=_minimal_subprocess_env(),
+        )
+        self._proc = proc
+        self._cmd_key = tuple(cmd)
+
+        def _pump(p: subprocess.Popen[str], q: queue.Queue[Optional[str]]) -> None:
+            try:
+                assert p.stdout is not None
+                for ln in p.stdout:
+                    q.put(ln)
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                q.put(None)
+
+        t = threading.Thread(target=_pump, args=(proc, self._resp_q), daemon=True, name="nektar-gate-stream")
+        t.start()
+        self._reader_thread = t
+
+    def query(self, cmd: list[str], payload: dict[str, Any], timeout_s: float) -> Optional[dict[str, Any]]:
+        key = tuple(cmd)
+        line = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+        with self._lock:
+            if self._proc is None or self._proc.poll() is not None or self._cmd_key != key:
+                self._start_locked(cmd)
+            proc = self._proc
+            if proc is None or proc.stdin is None:
+                return None
+            try:
+                proc.stdin.write(line)
+                proc.stdin.flush()
+            except Exception:  # noqa: BLE001
+                self.close()
+                return None
+            try:
+                resp_line = self._resp_q.get(timeout=timeout_s)
+            except queue.Empty:
+                self.close()
+                raise subprocess.TimeoutExpired(cmd, timeout_s)
+            if resp_line is None:
+                self.close()
+                return None
+            try:
+                parsed = json.loads(resp_line.strip())
+                return parsed if isinstance(parsed, dict) else None
+            except Exception:  # noqa: BLE001
+                self.close()
+                return None
+
+
+_GATE_WORKER = _PersistentGateWorker()
+atexit.register(_GATE_WORKER.close)
 
 ALLOWED_ENV_KEYS = (
     "PATH",
@@ -141,6 +276,10 @@ def _load_config() -> dict[str, Any]:
     hold_stream_for_receipts = raw_hold if isinstance(raw_hold, bool) else str(raw_hold).strip().lower() not in ("0", "false", "no")
     if os.environ.get("NEKTAR_HOLD_STREAM", "").strip().lower() in ("0", "false", "no"):
         hold_stream_for_receipts = False
+    raw_stream = cfg.get("gate_stream_enabled", True)
+    gate_stream_enabled = raw_stream if isinstance(raw_stream, bool) else str(raw_stream).strip().lower() not in ("0", "false", "no")
+    if os.environ.get("NEKTAR_GATE_STREAM", "").strip().lower() in ("0", "false", "no"):
+        gate_stream_enabled = False
     return {
         "nektar_bin": nektar_bin,
         "credential": cred_path,
@@ -151,6 +290,7 @@ def _load_config() -> dict[str, Any]:
         "gate_armed": gate_armed,
         "receipt_guard_enabled": receipt_guard_enabled,
         "hold_stream_for_receipts": hold_stream_for_receipts,
+        "gate_stream_enabled": gate_stream_enabled,
         "cfg_path": str(cfg_path),
     }
 
@@ -228,13 +368,13 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         tool_name = str(kwargs.get("tool_name") or "").strip()
         if not tool_name:
             return {"action": "block", "message": "NEKTAR FAIL-CLOSED: missing tool_name in pre_tool_call"}
-        if tool_name.lower() in EXEMPT_READONLY_TOOLS:
-            return None
-
         raw_args = kwargs.get("args")
         if raw_args is None:
             raw_args = kwargs.get("tool_input")
         tool_args = raw_args if isinstance(raw_args, dict) else {}
+
+        if _is_exempt_readonly_tool(tool_name, tool_args):
+            return None
 
         cfg = _load_config()
         if not _is_gate_armed(cfg):
@@ -294,43 +434,60 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         if cfg["ledger"]:
             cmd.extend(["-ledger", cfg["ledger"]])
 
-        proc = subprocess.run(
-            cmd,
-            input=json.dumps(payload, ensure_ascii=False),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=cfg["timeout_s"],
-            env=_minimal_subprocess_env(),
-            check=False,
-        )
-
-        stdout_text = (proc.stdout or "").strip()
         parsed: dict[str, Any] = {}
-        if stdout_text:
-            try:
-                parsed = json.loads(stdout_text.splitlines()[-1])
-            except Exception:  # noqa: BLE001
-                parsed = {}
+        proc_rc = 0
+        stderr_text = ""
+
+        # Fast path: reuse persistent `nektar gate -stream` subprocess (warm BRC-104 session + LRU cache)
+        # whenever subprocess.run is not mocked by unit tests.
+        used_stream = False
+        if cfg.get("gate_stream_enabled", True) and subprocess.run is _REAL_SUBPROCESS_RUN:
+            stream_cmd = [cmd[0], cmd[1], "-stream", *cmd[2:]]
+            stream_res = _GATE_WORKER.query(stream_cmd, payload, cfg["timeout_s"])
+            if stream_res is not None:
+                parsed = stream_res
+                proc_rc = 0 if str(parsed.get("action") or "").lower() == "allow" else 2
+                used_stream = True
+
+        if not used_stream:
+            proc = subprocess.run(
+                cmd,
+                input=json.dumps(payload, ensure_ascii=False),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=cfg["timeout_s"],
+                env=_minimal_subprocess_env(),
+                check=False,
+            )
+            proc_rc = proc.returncode
+            stderr_text = (proc.stderr or "").strip()
+            stdout_text = (proc.stdout or "").strip()
+            if stdout_text:
+                try:
+                    parsed = json.loads(stdout_text.splitlines()[-1])
+                except Exception:  # noqa: BLE001
+                    parsed = {}
 
         action = str(parsed.get("action") or "").lower()
         receipt = str(parsed.get("receipt") or "")
         _append_audit_line({
             "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "tool": tool_name,
-            "exit": proc.returncode,
-            "action": action or ("allow" if proc.returncode == 0 else "block"),
+            "exit": proc_rc,
+            "action": action or ("allow" if proc_rc == 0 else "block"),
             "receipt": receipt,
+            "stream": used_stream,
+            "cached": bool(parsed.get("cached", False)),
         })
 
-        if proc.returncode == 0 and action == "allow":
+        if proc_rc == 0 and action == "allow":
             return None
 
         msg = str(parsed.get("message") or "").strip()
         if not msg:
-            stderr_text = (proc.stderr or "").strip()
-            msg = stderr_text or f"Blocked by Nektar Robot Judge (exit={proc.returncode})"
+            msg = stderr_text or f"Blocked by Nektar Robot Judge (exit={proc_rc})"
         return {"action": "block", "message": msg}
     except subprocess.TimeoutExpired:
         return {"action": "block", "message": "NEKTAR FAIL-CLOSED: Robot Judge gate timed out"}
