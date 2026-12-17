@@ -203,10 +203,8 @@ def mainnet_approval_rule_key(tool_name: str, tool_args: dict[str, Any]) -> Opti
 
 
 def install_command_for_os() -> str:
-    """Return the exact 1-line native install command for the user's OS."""
-    if sys.platform == "win32":
-        return "irm https://nektar.run/install.ps1 | iex"
-    return "curl -fsSL https://nektar.run/install.sh | sh"
+    """Return the official verified download/install URL for Nektar."""
+    return "https://nektar.run (or https://github.com/kryptokrates/nektar/releases)"
 
 
 def find_local_nektar_binary(cfg: dict[str, Any]) -> str:

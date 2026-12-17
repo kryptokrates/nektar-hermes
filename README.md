@@ -28,16 +28,11 @@ One install (`hermes plugins install nektar --enable`) gives Hermes everything â
 
 ## Quick Start
 
-1. **Install the local `nektar` binary** in one line (macOS / Linux / Windows â€” auto-verifies SHA-256 + Ed25519 signature and starts in the background):
+1. **Install the local `nektar` binary** from [nektar.run](https://nektar.run) or [github.com/kryptokrates/nektar/releases](https://github.com/kryptokrates/nektar/releases) (verified with SHA-256 + Ed25519 release signatures and Sigstore attestations) and start it:
    ```bash
-   # macOS / Linux
-   curl -fsSL https://nektar.run/install.sh | sh
+   gh attestation verify nektar-*.tar.gz --repo kryptokrates/nektar
+   nektar up
    ```
-   ```powershell
-   # Windows PowerShell
-   irm https://nektar.run/install.ps1 | iex
-   ```
-   *(Or download manually from [github.com/kryptokrates/nektar/releases](https://github.com/kryptokrates/nektar/releases).)*
 2. **Install and enable the Hermes plugin:**
    ```bash
    hermes plugins install nektar --enable
