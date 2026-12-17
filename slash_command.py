@@ -316,10 +316,14 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
             f"- **Rendezvous Hub:** `{hub_url or 'LAN-only (no Hub)'}`",
             f"- **Synced rulebooks:** {st.get('syncedShards', 0)} · **Devices:** {len(devices)}",
         ]
-        p2p_peers = {}
+        p2p_peers_by_dev = {}
+        p2p_peers_by_pub = {}
         for p in (p2p.get("peers") or []):
-            if isinstance(p, dict) and p.get("pubHex"):
-                p2p_peers[str(p.get("pubHex")).lower()] = p
+            if isinstance(p, dict):
+                if p.get("deviceId"):
+                    p2p_peers_by_dev[str(p.get("deviceId")).lower()] = p
+                if p.get("pubHex"):
+                    p2p_peers_by_pub[str(p.get("pubHex")).lower()] = p
         local_id = str(st.get("localDeviceId") or "")
         for d in devices[:10]:
             if not isinstance(d, dict):
@@ -327,12 +331,12 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
             did = str(d.get("deviceId") or "")
             lbl = str(d.get("label") or did or "device")
             pub = str(d.get("pubHex") or "").lower()
+            pinfo = p2p_peers_by_dev.get(did.lower()) or p2p_peers_by_pub.get(pub)
             if d.get("revokedAt"):
                 badge = "REVOKED"
             elif did == local_id:
                 badge = "this laptop"
-            elif pub in p2p_peers and p2p_peers[pub].get("connected"):
-                pinfo = p2p_peers[pub]
+            elif pinfo and pinfo.get("connected"):
                 path_lbl = str(pinfo.get("path") or "direct-p2p")
                 lat = pinfo.get("latencyMs")
                 lat_str = f" · {lat} ms" if lat else ""
