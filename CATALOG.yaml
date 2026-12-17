@@ -10,11 +10,12 @@ description: >-
   (experimental v0.1.0). Write clear rules for budgets, safety limits, or private facts; before an
   action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with a receipt anyone
   can check offline, never an AI guess. If the model ever invents a fake receipt or broken
-  verification link, the outbound guard catches and strips it before you see it. Five tools
-  (nektar_assert_fact, nektar_commit_rule, nektar_adjudicate, nektar_verify, nektar_ledger) let
-  your agent save facts, add rules, check decisions, verify receipts, and optionally query
-  rulebooks shared by others for tiny Bitcoin (BSV) micropayments while keeping private rules
-  hidden. Works cleanly alongside any Hermes memory provider.
+  verification link, the outbound guard catches and strips it before you see it. Type `/nektar` for
+  an instant read-only menu (`status`, `list`, `hubs`, `show`, `verify`) across Desktop, CLI, and
+  messaging; five tools (nektar_assert_fact, nektar_commit_rule, nektar_adjudicate, nektar_verify,
+  nektar_ledger) let your agent save facts, add rules, check decisions, verify receipts, and
+  optionally query rulebooks shared by others for tiny Bitcoin (BSV) micropayments while keeping
+  private rules hidden. Works cleanly alongside any Hermes memory provider.
   Disclosure: experimental (v0.1.0); requires the local Nektar binary running on your machine. On
   the main network, paid queries to other people's rulebooks and direct blockchain timestamps spend
   real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is

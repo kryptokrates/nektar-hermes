@@ -10,18 +10,20 @@ Instead of hoping an AI remembers your spending limits or safety rules, Nektar c
 
 One install (`hermes plugins install nektar --enable`) gives Hermes everything — no second plugin and no manual MCP setup:
 
-1. **5 Built-in Tools** (talk only to your local `nektar` daemon on `127.0.0.1`):
+1. **`/nektar` Slash Command** (works across Desktop, CLI, TUI, Telegram, Discord, and Slack with zero LLM tokens):
+   - Type `/nektar` for an interactive clickable menu, or run instant read-only subcommands: `/nektar status`, `/nektar list`, `/nektar hubs`, `/nektar show <name>`, `/nektar verify <nektarr1...>`, `/nektar examples`.
+2. **5 Built-in Tools** (talk only to your local `nektar` daemon on `127.0.0.1`):
    - `nektar_assert_fact` — save structured facts (budgets, roles, limits, or private notes).
    - `nektar_commit_rule` — add strict yes/no rules and hard prohibitions that higher layers can never bypass.
    - `nektar_adjudicate` — check one or up to 32 questions at once (`PROVEN` / `DENIED` / `UNPROVABLE`), replay past decisions, or query rulebooks shared by others for tiny Bitcoin (BSV) micropayments.
    - `nektar_verify` — verify any `nektarr1.*` receipt token, `.receipt.json` file, or offline `.zip` rulebook snapshot.
-   - `nektar_ledger` — inspect rulebooks, discover public offers, export `.zip` snapshots, or timestamp changes on-chain.
-2. **Human Approval Before Spending:**
+   - `nektar_ledger` — list or inspect rulebooks, discover public offers, export `.zip` snapshots, or timestamp changes on-chain.
+3. **Human Approval Before Spending:**
    - Any call that pays for an external rulebook, timestamps directly on Bitcoin (BSV), publishes/revokes an offer, or rotates keys asks for your approval first (and fails closed in unattended or cron runs).
    - Optionally arm the strict `pre_tool_call` gate so every tool call is checked against your rules before it runs.
-3. **Fake-Receipt Blocker:**
+4. **Fake-Receipt Blocker:**
    - Before any reply reaches you, the plugin checks every `nektarr1.*` receipt token and `/verify` link against your local Nektar engine. If the AI ever invents a fake receipt or broken link, it is stripped automatically.
-4. **Fast Local Context:**
+5. **Fast Local Context:**
    - Automatically attaches public rulebook schemas (`maxTier=25`, never private secrets) when you mention a local rulebook so the agent answers in fewer turns.
 
 ## Quick Start
@@ -45,12 +47,11 @@ One install (`hermes plugins install nektar --enable`) gives Hermes everything �
 
 | Moment | What happens |
 |---|---|
+| When you type `/nektar` | Opens a clickable menu (or runs instant read-only `status`, `list`, `hubs`, `show`, `verify` lookups) directly against your local Nektar daemon with zero LLM tokens. |
 | Before a spend or chain action | Any paid external rulebook query, direct BSV timestamp, public Hub publish/revoke, or key rotation asks for your approval first (`rule_key` scoped per offer/action) and fails closed in unattended or cron runs. |
 | Before a tool runs (optional strict gate) | Once armed with a local credential, every tool call is checked synchronously against your Nektar rules before it executes. |
 | Before the model replies (`pre_llm_call`) | When you mention a saved local rulebook, its public schema (`maxTier=25`, never level-80 private secrets) is attached automatically so the agent needs fewer turns. |
 | Before you see a reply (`transform_llm_output`) | Every `nektarr1.*` receipt token and `/verify` link in the model's reply is cryptographically verified against your local Nektar engine; fabricated or invalid receipts are stripped automatically. |
-
-The everyday usage guide is also registered as a read-only plugin skill (`nektar:nektar`) while this plugin is enabled.
 
 ## What to Know Before You Install
 
@@ -63,6 +64,6 @@ The everyday usage guide is also registered as a read-only plugin skill (`nektar
 ## Tests & Validation
 
 ```bash
-python3 -m unittest -v test_nektar_hermes.py tests/test_receipt_guard.py tests/test_schema_prefetch.py tests/test_judge_tools.py
+python3 -m unittest -v test_nektar_hermes.py tests/test_receipt_guard.py tests/test_schema_prefetch.py tests/test_judge_tools.py tests/test_slash_command.py
 hermes plugins validate .
 ```

@@ -262,9 +262,7 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
                 registered_skills.append((name, Path(path), description))
 
         MOD.register(_FakeCtx())
-        self.assertEqual(len(registered_skills), 1)
-        self.assertEqual(registered_skills[0][0], "nektar")
-        self.assertTrue(registered_skills[0][1].is_file())
+        self.assertEqual(len(registered_skills), 0)
 
         # 1. action=list filters out internal __* shards cleanly
         list_out = json.loads(registered_tools["nektar_ledger"]["handler"]({"action": "list"}))

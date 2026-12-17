@@ -25,6 +25,7 @@ jobs:
           python3 -m unittest -v tests/test_receipt_guard.py
           python3 -m unittest -v tests/test_schema_prefetch.py
           python3 -m unittest -v tests/test_judge_tools.py
+          python3 -m unittest -v tests/test_slash_command.py
           node --check install.mjs
           grep -q '^name: nektar$' plugin.yaml
           grep -q '^version: 0.1.0$' plugin.yaml

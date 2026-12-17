@@ -87,6 +87,21 @@ except ImportError:
         mainnet_approval_rule_key = _jt_mod.mainnet_approval_rule_key
         register_nektar_tools = _jt_mod.register_nektar_tools
 
+try:
+    from .slash_command import register_nektar_command
+except ImportError:
+    try:
+        from slash_command import register_nektar_command  # type: ignore[no-redef]
+    except ImportError:
+        _sc_spec = importlib.util.spec_from_file_location(
+            "nektar_hermes_slash_command", Path(__file__).resolve().parent / "slash_command.py"
+        )
+        assert _sc_spec and _sc_spec.loader
+        _sc_mod = importlib.util.module_from_spec(_sc_spec)
+        sys.modules[_sc_spec.name] = _sc_mod
+        _sc_spec.loader.exec_module(_sc_mod)
+        register_nektar_command = _sc_mod.register_nektar_command
+
 log = logging.getLogger("nektar-hermes")
 _UNARMED_WARNED = False
 
@@ -613,24 +628,14 @@ def register(ctx: Any) -> None:
         # Backward compatibility with older Hermes runtimes without hold_stream kwarg.
         ctx.register_hook("transform_llm_output", on_transform_llm_output)
     tools_count = register_nektar_tools(ctx, _load_config)
+    cmd_registered = register_nektar_command(ctx, _load_config, env_fn=_minimal_subprocess_env)
     if hasattr(ctx, "register_system_prompt_section"):
         ctx.register_system_prompt_section("nektar-receipt-integrity", RECEIPT_INTEGRITY_PROMPT)
-    skill_path = Path(__file__).resolve().parent / "skills" / "nektar" / "SKILL.md"
-    register_skill = getattr(ctx, "register_skill", None)
-    if callable(register_skill) and skill_path.is_file():
-        try:
-            register_skill(
-                "nektar",
-                skill_path,
-                "Everyday Nektar guide: create hard rules, check decisions with offline receipts, "
-                "discover & consult public expert rulebooks on Hubs, and publish your own rulebook.",
-            )
-        except Exception as exc:  # noqa: BLE001 — optional on older Hermes runtimes
-            log.debug("nektar-hermes skill registration skipped: %s", exc)
     log.info(
-        "nektar-hermes v0.1.0 registered %d tools + pre_tool_call + pre_llm_call(prefetch=%s) + "
+        "nektar-hermes v0.1.0 registered %d tools + /nektar=%s + pre_tool_call + pre_llm_call(prefetch=%s) + "
         "transform_llm_output(hold_stream=%s) + nektar-receipt-integrity",
         tools_count,
+        cmd_registered,
         cfg.get("schema_prefetch_enabled", True),
         hold_stream,
     )
