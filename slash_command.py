@@ -296,29 +296,56 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
                 "1. Run `/nektar sync pair` on this laptop to get a 10-minute pairing code.\n"
                 "2. Paste `/nektar sync join <code...>` on your second laptop."
             )
-        live = "Live (SSE)" if st.get("sseConnected") else "Connecting…"
+        p2p = st.get("p2p") if isinstance(st.get("p2p"), dict) else {}
+        direct_cnt = int(p2p.get("connectedDirect") or 0)
+        if direct_cnt > 0:
+            live = f"Direct P2P GASP ({direct_cnt} peer{'s' if direct_cnt != 1 else ''} · 0 sats)"
+        elif st.get("sseConnected"):
+            live = "Live (SSE)"
+        else:
+            live = "Connecting…"
         hub_url = str(st.get("activeHub") or ((st.get("hubUrls") or [""])[0]))
         devices = st.get("devices") if isinstance(st.get("devices"), list) else []
+        direct_sent = int(p2p.get("directBytesSent") or 0)
+        direct_recv = int(p2p.get("directBytesRecv") or 0)
+        hub_sent = int(st.get("hubBytesSent") or 0)
         lines = [
             "**Nektar Multi-Device Sync**",
-            f"- **State:** {live} · Epoch `{st.get('epoch', 1)}` · Mode `{st.get('transport', 'ring')}` (0 sats)",
-            f"- **Active Hub:** `{hub_url or 'default'}`",
+            f"- **State:** {live} · Epoch `{st.get('epoch', 1)}` · Mode `{st.get('transport', 'auto')}`",
+            f"- **Traffic:** Direct P2P `{direct_sent}` B sent / `{direct_recv}` B recv · Hub fallback `{hub_sent}` B sent",
+            f"- **Rendezvous Hub:** `{hub_url or 'LAN-only (no Hub)'}`",
             f"- **Synced rulebooks:** {st.get('syncedShards', 0)} · **Devices:** {len(devices)}",
         ]
+        p2p_peers = {}
+        for p in (p2p.get("peers") or []):
+            if isinstance(p, dict) and p.get("pubHex"):
+                p2p_peers[str(p.get("pubHex")).lower()] = p
         local_id = str(st.get("localDeviceId") or "")
         for d in devices[:10]:
             if not isinstance(d, dict):
                 continue
             did = str(d.get("deviceId") or "")
             lbl = str(d.get("label") or did or "device")
-            badge = "REVOKED" if d.get("revokedAt") else ("this laptop" if did == local_id else "paired")
+            pub = str(d.get("pubHex") or "").lower()
+            if d.get("revokedAt"):
+                badge = "REVOKED"
+            elif did == local_id:
+                badge = "this laptop"
+            elif pub in p2p_peers and p2p_peers[pub].get("connected"):
+                pinfo = p2p_peers[pub]
+                path_lbl = str(pinfo.get("path") or "direct-p2p")
+                lat = pinfo.get("latencyMs")
+                lat_str = f" · {lat} ms" if lat else ""
+                badge = f"{path_lbl}{lat_str}"
+            else:
+                badge = "offline / Hub fallback"
             lines.append(f"  - **{lbl}** (`{did}`) — *{badge}*")
         conflicts = st.get("conflicts") if isinstance(st.get("conflicts"), list) else []
         if conflicts:
             lines.append(f"- **Conflicts ({len(conflicts)}):** " + "; ".join(str(c.get("reason") or "") for c in conflicts[:3]))
         if st.get("lastError"):
             lines.append(f"- **Last notice:** {st.get('lastError')}")
-        lines.append("\nCommands: `/nektar sync pair` · `/nektar sync now` · `/nektar sync revoke <device-id>`")
+        lines.append("\nCommands: `/nektar sync pair` · `/nektar sync now` · `/nektar sync mode <auto|p2p|ring>` · `/nektar sync revoke <device-id>`")
         return "\n".join(lines)
 
     if sub in ("pair", "koppeln"):
@@ -382,8 +409,17 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
             f"- Sync key rotated to **epoch {rot.get('newEpoch', '?')}** — the revoked device can no longer decrypt future updates."
         )
 
+    if sub in ("mode", "modus"):
+        mode_val = arg.strip().lower()
+        if mode_val not in ("auto", "p2p", "ring", "blogs"):
+            return "Usage: `/nektar sync mode <auto | p2p | ring | blogs>` (`auto` = direct P2P first + Hub fallback; `p2p` = strictly zero-Hub direct)."
+        data = _parse_json_dict(call_nektar_post("/v1/sync/config", {"transport": mode_val}, cfg, timeout_s=15.0))
+        if not data or data.get("ok") is False:
+            return f"Could not change sync mode: {(data or {}).get('error') or 'daemon error'}"
+        return f"**Sync mode updated to `{mode_val}`.** Run `/nektar sync` to view live peer paths."
+
     return (
-        "Usage: `/nektar sync [status | pair | join <nektarsync1...> | now | revoke <device-id>]`"
+        "Usage: `/nektar sync [status | pair | join <nektarsync1...> | now | mode <auto|p2p|ring> | revoke <device-id>]`"
     )
 
 

@@ -136,6 +136,11 @@ class _FakeNektarSlashHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "rotation": {"revokedDeviceId": body.get("target"), "newEpoch": 2},
             }
+        elif self.path == "/v1/sync/config":
+            payload = {
+                "ok": True,
+                "status": {"paired": True, "transport": body.get("transport", "auto")},
+            }
         else:
             tok = str(body.get("token") or "")
             if tok == "nektarr1.ValidToken1234567890":
@@ -311,6 +316,10 @@ class TestNektarSlashCommand(unittest.TestCase):
         rev = h("sync revoke dev-ubu")
         self.assertIn("epoch 2", rev)
         self.assertIn("dev-ubu", rev)
+
+        mode_out = h("sync mode p2p")
+        self.assertIn("`p2p`", mode_out)
+        self.assertEqual(_FakeNektarSlashHandler.last_post_path, "/v1/sync/config")
 
     def test_verify_explicit_and_bare_token_and_free_text_hint(self) -> None:
         commands, _, _ = self._register_and_get_command()
