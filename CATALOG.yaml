@@ -1,31 +1,33 @@
 # Ready-to-submit Hermes Plugin Catalog entry for NousResearch/hermes-agent :: plugin-catalog/nektar.yaml
 # Replace `sha` with the exact 40-character commit SHA pushed to https://github.com/kryptokrates/nektar-hermes
 name: nektar
-title: Nektar Robot Judge
+title: Nektar
 repo: https://github.com/kryptokrates/nektar-hermes
 sha: "<REPLACE_WITH_40_CHAR_COMMIT_SHA>"
 version: "0.1.0"
 description: >-
-  Experimental (v0.1.0) single-plugin Nektar Robot Judge & Sovereign MemoryProvider for Hermes Agent:
-  registers 5 native deterministic Datalog/Mangle tools (nektar_assert_fact, nektar_commit_rule,
-  nektar_adjudicate, nektar_verify, nektar_ledger) talking over loopback HTTP to the user's local
-  Nektar daemon, paired with a worst-wins pre_tool_call gate (Mainnet human-approval gate + optional
-  fail-closed nektar gate hard lock), loopback Law Book schema prefetcher (maxTier=25), fail-closed
-  outbound receipt verifier (blocks fabricated nektarr1.* tokens and /verify links before display),
-  and owner-only encrypted Git memory.
-  Disclosure — experimental software; on the main network, paid Hub queries (BRC-105 HTTP 402) and
-  direct on-chain anchoring in the user-installed nektar binary spend real BSV satoshis (bounded by
-  maxPriceSats, SpendGuard, and optional BRC-181 caps; 0-sat sponsored notarization is also available).
-  Every paid Hub query, BSV anchor, Hub offer publish/revoke, and epoch rotation returns Hermes's
-  approve directive in pre_tool_call so the user confirms before execution and unattended runs fail
-  closed. The Python plugin itself makes only strictly validated loopback HTTP calls
-  (127.0.0.1/localhost), spawns the user-installed nektar binary (reproducibly built with GitHub SLSA
-  provenance attestations) and local git (with core.hooksPath quarantined) under a stripped
-  environment with zero LLM API keys passed through, and reads/writes ~/.hermes/nektar.json,
-  ~/.hermes/state/nektar-gate.jsonl, ~/.nektar/ (daemon discovery & http-token), and
-  ~/.config/nektar/creds/hermes.cred.json. The local nektar binary communicates with the bare-origin
-  Hubs at https://overlay.nektar.run and https://overlay2.nektar.run and emits optional verification
-  links for https://nektar.run/verify. No self-updater; zero telemetry.
+  Hard rules, checkable receipts, and private Git memory for your agent — powered by your local
+  Nektar engine (experimental v0.1.0). Write clear rules for budgets, safety limits, or private
+  facts; before an action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with
+  a receipt anyone can check offline, never an AI guess. If the model ever invents a fake receipt
+  or broken verification link, the outbound guard catches and strips it before you see it. Five
+  tools (nektar_assert_fact, nektar_commit_rule, nektar_adjudicate, nektar_verify, nektar_ledger)
+  let your agent save facts, add rules, check decisions, verify receipts, and optionally query
+  rulebooks shared by others for tiny Bitcoin (BSV) micropayments while keeping private rules
+  hidden. Also includes private Git-backed memory that keeps your own messages verbatim and keeps
+  subagents and cron jobs read-only.
+  Disclosure: experimental (v0.1.0); requires the local Nektar binary running on your machine. On
+  the main network, paid queries to other people's rulebooks and direct blockchain timestamps spend
+  real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is
+  empty). Every call that can spend money, write to the blockchain, publish a rulebook, or rotate
+  keys asks for your approval first and is blocked in unattended or cron runs. The plugin itself
+  only talks to your local machine (127.0.0.1/localhost), runs your local nektar binary and git
+  (with repo git hooks disabled) using a minimal environment that never sees your Hermes LLM API
+  keys, and reads/writes only its own local files (~/.hermes/nektar.json,
+  ~/.hermes/state/nektar-gate.jsonl, ~/.nektar/, and ~/.config/nektar/creds/hermes.cred.json). The
+  local Nektar binary connects to https://overlay.nektar.run and https://overlay2.nektar.run for
+  rulebook discovery and timestamps, and creates optional verification links for
+  https://nektar.run/verify. No self-updater; no telemetry.
 maintainer: kryptokrates
 tier: community
 category: tools

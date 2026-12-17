@@ -2,12 +2,12 @@ name: nektar
 version: 0.1.0
 kind: standalone
 manifest_version: 2
-description: "Experimental (v0.1.0) Nektar Robot Judge & Sovereign MemoryProvider for Hermes — 5 native Datalog/Mangle tools, Mainnet human-approval spend gate, fail-closed pre_tool_call gate, schema prefetch, outbound receipt verifier, and encrypted Git memory."
+description: "Hard rules, checkable receipts, and private Git memory for your agent — powered by your local Nektar engine (experimental v0.1.0)."
 author: kryptokrates
 license: MIT
-homepage: https://github.com/kryptokrates/nektar
+homepage: https://nektar.run
 requires_hermes: ">=0.23.0"
-tags: [safety, policy, bsv, spend-vault, datalog, mangle, memory, receipts]
+tags: [safety, rules, receipts, memory, bitcoin, payments]
 provides_tools:
   - nektar_assert_fact
   - nektar_commit_rule

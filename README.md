@@ -1,61 +1,55 @@
-# nektar-hermes v0.1.0 (Experimental) — Robot Judge, Outbound Receipt Guard & Sovereign MemoryProvider for Hermes Agent
+# Nektar for Hermes Agent (`v0.1.0` — Experimental)
 
-> **Experimental release (`v0.1.0`):** Nektar is in active experimentation mode. Every potentially spend-bearing Mainnet action routes through Hermes's human-approval gate and fails closed in unattended runs.
+> **Experimental release (`v0.1.0`):** Nektar is in active experimentation mode. Every action that can spend money on Mainnet, timestamp on-chain, publish a rulebook, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
 
-A single native [Hermes Agent](https://hermes-agent.nousresearch.com) (`>=0.23.0`) plugin wiring Hermes directly to your local pure-Go **[Nektar](https://github.com/kryptokrates/nektar)** Robot Judge — **deterministic Google Mangle rules, offline-verifiable `nektarr1.*` receipts, and zero LLM guessing inside the trust boundary**.
+**Hard rules, checkable receipts, and private Git memory for your agent** — powered by your local **[Nektar](https://nektar.run)** engine.
 
-## What One Install Gives Hermes
+Instead of hoping an AI remembers your spending limits or safety rules, Nektar checks them deterministically on your own machine and hands back **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** with a cryptographic receipt anyone can verify offline.
 
-One command (`hermes plugins install nektar --enable`) registers everything — no second plugin and no manual MCP configuration required:
+## What You Get (1 Single Plugin)
 
-1. **5 Native Robot Judge Tools (loopback HTTP → local `nektar` daemon):**
-   - `nektar_assert_fact` — commit typed ground Mangle facts (no prose) across CLKA tiers (`0`, `25`, `80`).
-   - `nektar_commit_rule` — commit stratified Mangle Horn clauses and Tier-0 prohibitions / PolicyDAG rules.
-   - `nektar_adjudicate` — deterministic keyless `PROVEN` / `DENIED` / `UNPROVABLE` verdicts with inline `nektarr1.*` receipts, `queries[]` batching (up to 32 checks per call), ephemeral `input_*/req_*/case_*` facts, historical `atAnchor` replay, and optional paid Hub offers (BRC-105 HTTP 402).
-   - `nektar_verify` — cryptographically verify `nektarr1.*` tokens, `.receipt.json` bundles, or offline signed `.zip` Law Book archives.
-   - `nektar_ledger` — inspect Law Book schemas/state/transitions, discover external Hub offers, export signed `.zip` snapshots, anchor on BSV, or publish/revoke Hub offers.
-2. **Mainnet Human-Approval Gate + Fail-Closed `pre_tool_call` Hard Lock:**
-   - Worst-wins policy (`BLOCK > APPROVE > ALLOW`): any paid Hub query (`hubUrl`/`offerId`), direct BSV anchor (`anchor=true` / `action="anchor"`), public Hub offer publish/revoke, or epoch key rotation returns Hermes's native `{"action": "approve", ...}` directive so the user approves before execution (and unattended/cron runs fail closed).
-   - When armed with an out-of-workspace passport (`~/.config/nektar/creds/hermes.cred.json`), gates every tool call synchronously via `nektar gate -client hermes`, catching every exception/timeout fail-closed and stripping Hermes's LLM API keys from subprocess environments.
-3. **Speculative Law Book Schema Prefetcher (`pre_llm_call`):**
-   - Matches local Law Book shard names in the prompt and attaches the GGM-bounded `maxTier=25` schema over loopback in ~5 ms (fail-open; Tier-80 secrets are never auto-injected).
-4. **Fail-Closed Outbound Receipt Glass Wall (`transform_llm_output` + `hold_stream=True`):**
-   - Cryptographically verifies every `nektarr1.*` token and `/verify` link in LLM replies before display, stripping fabricated or invalid receipts automatically.
-5. **Sovereign `NektarMemoryProvider`:**
-   - Owner-only verbatim logs, key-token masking, delta-only handoff prefetch, `::PROGRESS` survival on compaction, and subagent/cron read-only fence.
+One install (`hermes plugins install nektar --enable`) gives Hermes everything — no second plugin and no manual MCP setup:
 
-## Quick Install
+1. **5 Built-in Tools** (talk only to your local `nektar` daemon on `127.0.0.1`):
+   - `nektar_assert_fact` — save structured facts (budgets, roles, limits, or private notes).
+   - `nektar_commit_rule` — add strict yes/no rules and hard prohibitions that higher layers can never bypass.
+   - `nektar_adjudicate` — check one or up to 32 questions at once (`PROVEN` / `DENIED` / `UNPROVABLE`), replay past decisions, or query rulebooks shared by others for tiny Bitcoin (BSV) micropayments.
+   - `nektar_verify` — verify any `nektarr1.*` receipt token, `.receipt.json` file, or offline `.zip` rulebook snapshot.
+   - `nektar_ledger` — inspect rulebooks, discover public offers, export `.zip` snapshots, or timestamp changes on-chain.
+2. **Human Approval Before Spending:**
+   - Any call that pays for an external rulebook, timestamps directly on Bitcoin (BSV), publishes/revokes an offer, or rotates keys asks for your approval first (and fails closed in unattended or cron runs).
+   - Optionally arm the strict `pre_tool_call` gate so every tool call is checked against your rules before it runs.
+3. **Fake-Receipt Blocker:**
+   - Before any reply reaches you, the plugin checks every `nektarr1.*` receipt token and `/verify` link against your local Nektar engine. If the AI ever invents a fake receipt or broken link, it is stripped automatically.
+4. **Fast Local Context & Private Git Memory:**
+   - Automatically attaches public rulebook schemas (`maxTier=25`, never private secrets) when you mention a local rulebook so the agent answers in fewer turns.
+   - Includes private Git-backed memory where your own messages are kept verbatim and subagents/cron jobs stay read-only.
 
-1. **Install the signed `nektar` binary** (reproducibly built with GitHub SLSA Build Provenance Attestations, `SHA256SUMS.ed25519`, and Cosign):
-   - Download the archive for your platform (`linux-amd64`, `linux-arm64`, `darwin-arm64`, `darwin-amd64`, `windows-amd64`) and `SHA256SUMS` from [github.com/kryptokrates/nektar/releases](https://github.com/kryptokrates/nektar/releases) (or see [nektar.run](https://nektar.run) for platform install guides).
-   - Verify build provenance before running:
-     ```bash
-     gh attestation verify nektar-*.tar.gz --repo kryptokrates/nektar
-     ```
-   - Start the local daemon:
-     ```bash
-     nektar serve
-     ```
-2. **Install & enable the single Hermes plugin:**
+## Quick Start
+
+1. **Install the local `nektar` binary** from [github.com/kryptokrates/nektar/releases](https://github.com/kryptokrates/nektar/releases) (or see [nektar.run](https://nektar.run) for setup guides) and verify its provenance before running:
+   ```bash
+   gh attestation verify nektar-*.tar.gz --repo kryptokrates/nektar
+   nektar serve
+   ```
+2. **Install and enable the Hermes plugin:**
    ```bash
    hermes plugins install nektar --enable
    ```
-3. **Optional — arm the `pre_tool_call` hard lock** (stores Hermes's self-custodied passport outside any workspace):
+3. **Optional — turn on the strict `pre_tool_call` tool gate:**
    ```bash
    nektar agent keygen -out ~/.config/nektar/creds/hermes.identity.json
    nektar agent grant -identity ~/.config/nektar/creds/hermes.identity.json -shard default -out ~/.config/nektar/creds/hermes.cred.json
    ```
 
-## Security & Disclosure (Hermes Catalog Rule 13)
+## Disclosure (Privacy, Network & Funds)
 
-- **Experimental status (`v0.1.0`) & real BSV funds on `main` network:** Paid Hub adjudications (`nektar_adjudicate` with `hubUrl`/`offerId`, HTTP 402 BRC-105) and direct on-chain anchoring on the `main` network spend real BSV satoshis (bounded by `maxPriceSats`, local `SpendGuard`, and optional BRC-181 spend caps; 0-sat sponsored notarization is also available when unfunded). Every paid query, anchor, Hub offer publish/revoke, and key rotation returns Hermes's `{"action": "approve", ...}` directive in `pre_tool_call`, so Hermes prompts the user interactively and fails closed in unattended/cron runs.
-- **Network endpoints:** The Python plugin itself only makes strictly validated loopback HTTP calls (`127.0.0.1` / `localhost` / `::1`) to the user's local Nektar daemon for tool execution, schema prefetch, and receipt verification. The user-installed `nektar` binary connects to the bare-origin Nektar Hubs at `https://overlay.nektar.run` (EU) and `https://overlay2.nektar.run` (US) for discovery, 0-sat/direct BSV anchoring, and reverse-tunnel offers, and generates optional offline-verifiable links for `https://nektar.run/verify`.
-- **Local processes & environment:** Spawns the user-installed `nektar` binary (`nektar gate` / `nektar verify`) and local `git` (for `NektarMemoryProvider` with `core.hooksPath` quarantined to an empty directory) using a stripped environment allowlist — Hermes LLM API keys and auth tokens are never passed to subprocesses. Optional Docker usage in `install.mjs` is pinned by immutable `@sha256:` image digest (never `:latest`).
-- **Local files accessed:** Reads/writes `~/.hermes/nektar.json`, `~/.hermes/state/nektar-gate.jsonl`, `~/.nektar/` (daemon loopback discovery & `http-token`), and `~/.config/nektar/creds/hermes.cred.json`. Never reads Hermes `auth.json`, `.env`, browser profiles, or third-party credential stores.
-- **No self-updating code:** This plugin never downloads or overwrites its own files; updates arrive only through pinned catalog commits and `hermes plugins update`.
-- **Telemetry:** None.
+- **Experimental (`v0.1.0`) & real funds on Mainnet:** Paid queries to other people's rulebooks and direct on-chain timestamps on the `main` network spend real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is empty). Every action that can spend money, write to the blockchain, publish a rulebook, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
+- **Network traffic:** The plugin itself only talks to your own machine (`127.0.0.1` / `localhost`). The local `nektar` binary connects to `https://overlay.nektar.run` and `https://overlay2.nektar.run` for rulebook discovery and timestamps, and creates optional verification links for `https://nektar.run/verify`.
+- **Local processes & credentials:** Runs your local `nektar` binary and `git` (with repo git hooks disabled) using a minimal environment that never includes your Hermes LLM API keys. Reads/writes only `~/.hermes/nektar.json`, `~/.hermes/state/nektar-gate.jsonl`, `~/.nektar/`, and `~/.config/nektar/creds/hermes.cred.json`. Never reads Hermes `auth.json` or `.env`.
+- **No self-updater, no telemetry:** Updates arrive only through Hermes plugin updates (`hermes plugins update nektar`). Optional Docker usage in `install.mjs` is pinned by exact `@sha256:` image digest (never `:latest`).
 
-## Verify Plugin Tests & Catalog Validation
+## Tests & Validation
 
 ```bash
 python3 -m unittest -v test_nektar_hermes.py tests/test_memory_provider.py tests/test_receipt_guard.py tests/test_schema_prefetch.py tests/test_judge_tools.py
