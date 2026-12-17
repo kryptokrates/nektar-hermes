@@ -45,13 +45,20 @@ _RE_RAW_VERIFY_URL = re.compile(_VERIFY_URL_BODY)
 _VALID_TOKEN_FORMAT = re.compile(r"^nektarr1\.[A-Za-z0-9_-]{8,}$")
 
 RECEIPT_INTEGRITY_PROMPT = (
-    "NEKTAR RECEIPT INTEGRITY (HARD RULE): "
-    "NEVER invent, guess, alter, or fabricate any `nektarr1.*` receipt token or `/verify#` URL. "
-    "Only cite a `nektarr1.*` receipt token or verification link that was literally returned in a "
-    "tool result from `adjudicate`, `groundedAnswer`, or `verify` in this session. "
-    "If no real receipt was returned, state plainly that no receipt was produced—never write a "
-    "placeholder or stub token. Every outbound receipt and link is cryptographically checked by "
-    "the Nektar Outbound Guard before delivery, and any unverified receipt will be stripped and flagged."
+    "NEKTAR RECEIPT INTEGRITY & FAST-PATH (HARD RULES):\n"
+    "1. NEVER invent, guess, alter, or fabricate any `nektarr1.*` receipt token or `/verify#` URL. "
+    "Only cite tokens/links literally returned by `adjudicate`, `groundedAnswer`, or `verify` in this session; "
+    "every outbound receipt is verified by Nektar Outbound Guard before delivery.\n"
+    "2. DIRECT CALLS (NO REDUNDANT DISCOVERY): Core Nektar MCP tools are:\n"
+    "   - `mcp__nektar__adjudicate`: `{ledger, queryAtom, prohibitionQueryAtom?, queryFacts?, queries?: [{queryAtom, prohibitionQueryAtom?, queryFacts?}], maxTier?, hubUrl?, offerId?, maxPriceSats?}`\n"
+    "   - `mcp__nektar__ledger`: `{action: 'schema'|'state'|'discover_offers'|'offer_manifest'|'deploy_rulebook'|'anchor', ledger?, maxTier?, hubUrl?, offerId?}` (`discover_offers` already includes full signed manifests!)\n"
+    "   - `mcp__nektar__verify`: `{token?, tokens?}`\n"
+    "3. BATCHING: When checking >=2 patients, items, or cases against the same Law Book, ALWAYS send ONE "
+    "`mcp__nektar__adjudicate` call with `queries: [...]` instead of separate calls.\n"
+    "4. PREFETCHED SCHEMA: If `[NEKTAR PREFETCHED SCHEMA ...]` is attached to the user message, call "
+    "`mcp__nektar__adjudicate` directly without calling `ledger(action='schema')` again (unless `maxTier > 25` is explicitly requested).\n"
+    "5. CONCISE VERDICT FORMAT: Present adjudication results in a compact table (`Case | Verdict | Receipt & Verify Link`) "
+    "plus a 1-line reason per case — avoid repeating full rule texts or long prose."
 )
 
 

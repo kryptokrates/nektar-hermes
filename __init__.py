@@ -65,6 +65,21 @@ except ImportError:
         guard_llm_output = _rg_mod.guard_llm_output
         has_candidate_receipts_or_links = _rg_mod.has_candidate_receipts_or_links
 
+try:
+    from .schema_prefetch import prefetch_lawbook_schema_context
+except ImportError:
+    try:
+        from schema_prefetch import prefetch_lawbook_schema_context  # type: ignore[no-redef]
+    except ImportError:
+        _sp_spec = importlib.util.spec_from_file_location(
+            "nektar_hermes_schema_prefetch", Path(__file__).resolve().parent / "schema_prefetch.py"
+        )
+        assert _sp_spec and _sp_spec.loader
+        _sp_mod = importlib.util.module_from_spec(_sp_spec)
+        sys.modules[_sp_spec.name] = _sp_mod
+        _sp_spec.loader.exec_module(_sp_mod)
+        prefetch_lawbook_schema_context = _sp_mod.prefetch_lawbook_schema_context
+
 log = logging.getLogger("nektar-hermes")
 _UNARMED_WARNED = False
 
@@ -280,6 +295,10 @@ def _load_config() -> dict[str, Any]:
     gate_stream_enabled = raw_stream if isinstance(raw_stream, bool) else str(raw_stream).strip().lower() not in ("0", "false", "no")
     if os.environ.get("NEKTAR_GATE_STREAM", "").strip().lower() in ("0", "false", "no"):
         gate_stream_enabled = False
+    raw_prefetch = cfg.get("schema_prefetch_enabled", True)
+    schema_prefetch_enabled = raw_prefetch if isinstance(raw_prefetch, bool) else str(raw_prefetch).strip().lower() not in ("0", "false", "no")
+    if os.environ.get("NEKTAR_SCHEMA_PREFETCH", "").strip().lower() in ("0", "false", "no"):
+        schema_prefetch_enabled = False
     return {
         "nektar_bin": nektar_bin,
         "credential": cred_path,
@@ -291,6 +310,7 @@ def _load_config() -> dict[str, Any]:
         "receipt_guard_enabled": receipt_guard_enabled,
         "hold_stream_for_receipts": hold_stream_for_receipts,
         "gate_stream_enabled": gate_stream_enabled,
+        "schema_prefetch_enabled": schema_prefetch_enabled,
         "cfg_path": str(cfg_path),
     }
 
@@ -531,10 +551,30 @@ def on_transform_llm_output(**kwargs: Any) -> Optional[str]:
         )
 
 
+def on_pre_llm_call(**kwargs: Any) -> Optional[dict[str, Any]]:
+    """Fail-open speculative Law Book schema prefetcher (appends to user message, never system prompt)."""
+    try:
+        cfg = _load_config()
+        if not cfg.get("schema_prefetch_enabled", True):
+            return None
+        ctx_block = prefetch_lawbook_schema_context(
+            kwargs.get("user_message"),
+            kwargs.get("conversation_history"),
+            cfg,
+        )
+        if ctx_block:
+            return {"context": ctx_block}
+        return None
+    except Exception as exc:  # noqa: BLE001 — speculative optimization is strictly fail-open
+        log.debug("nektar-hermes schema prefetch skipped: %s", exc)
+        return None
+
+
 def register(ctx: Any) -> None:
-    """Hermes Agent plugin entrypoint (pre_tool_call gate + outbound receipt guard + Sovereign MemoryProvider)."""
+    """Hermes Agent plugin entrypoint (pre_tool_call gate + pre_llm_call prefetch + outbound receipt guard + Sovereign MemoryProvider)."""
     cfg = _load_config()
     ctx.register_hook("pre_tool_call", on_pre_tool_call)
+    ctx.register_hook("pre_llm_call", on_pre_llm_call)
     hold_stream = bool(cfg.get("hold_stream_for_receipts", True))
     try:
         ctx.register_hook("transform_llm_output", on_transform_llm_output, hold_stream=hold_stream)
@@ -546,7 +586,8 @@ def register(ctx: Any) -> None:
     if hasattr(ctx, "register_memory_provider"):
         ctx.register_memory_provider(NektarMemoryProvider())
     log.info(
-        "nektar-hermes v0.7.0 registered pre_tool_call + transform_llm_output(hold_stream=%s) + "
-        "nektar-receipt-integrity + NektarMemoryProvider",
+        "nektar-hermes v0.7.1 registered pre_tool_call + pre_llm_call(prefetch=%s) + "
+        "transform_llm_output(hold_stream=%s) + nektar-receipt-integrity + NektarMemoryProvider",
+        cfg.get("schema_prefetch_enabled", True),
         hold_stream,
     )
