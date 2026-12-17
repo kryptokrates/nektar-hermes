@@ -6,28 +6,27 @@ repo: https://github.com/kryptokrates/nektar-hermes
 sha: "<REPLACE_WITH_40_CHAR_COMMIT_SHA>"
 version: "0.1.0"
 description: >-
-  Hard rules, checkable receipts, and private Git memory for your agent — powered by your local
-  Nektar engine (experimental v0.1.0). Write clear rules for budgets, safety limits, or private
-  facts; before an action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with
-  a receipt anyone can check offline, never an AI guess. If the model ever invents a fake receipt
-  or broken verification link, the outbound guard catches and strips it before you see it. Five
-  tools (nektar_assert_fact, nektar_commit_rule, nektar_adjudicate, nektar_verify, nektar_ledger)
-  let your agent save facts, add rules, check decisions, verify receipts, and optionally query
+  Hard rules and offline-checkable receipts for your agent — powered by your local Nektar engine
+  (experimental v0.1.0). Write clear rules for budgets, safety limits, or private facts; before an
+  action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with a receipt anyone
+  can check offline, never an AI guess. If the model ever invents a fake receipt or broken
+  verification link, the outbound guard catches and strips it before you see it. Five tools
+  (nektar_assert_fact, nektar_commit_rule, nektar_adjudicate, nektar_verify, nektar_ledger) let
+  your agent save facts, add rules, check decisions, verify receipts, and optionally query
   rulebooks shared by others for tiny Bitcoin (BSV) micropayments while keeping private rules
-  hidden. Also includes private Git-backed memory that keeps your own messages verbatim and keeps
-  subagents and cron jobs read-only.
+  hidden. Works cleanly alongside any Hermes memory provider.
   Disclosure: experimental (v0.1.0); requires the local Nektar binary running on your machine. On
   the main network, paid queries to other people's rulebooks and direct blockchain timestamps spend
   real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is
   empty). Every call that can spend money, write to the blockchain, publish a rulebook, or rotate
   keys asks for your approval first and is blocked in unattended or cron runs. The plugin itself
-  only talks to your local machine (127.0.0.1/localhost), runs your local nektar binary and git
-  (with repo git hooks disabled) using a minimal environment that never sees your Hermes LLM API
-  keys, and reads/writes only its own local files (~/.hermes/nektar.json,
-  ~/.hermes/state/nektar-gate.jsonl, ~/.nektar/, and ~/.config/nektar/creds/hermes.cred.json). The
-  local Nektar binary connects to https://overlay.nektar.run and https://overlay2.nektar.run for
-  rulebook discovery and timestamps, and creates optional verification links for
-  https://nektar.run/verify. No self-updater; no telemetry.
+  only talks to your local machine (127.0.0.1/localhost), optionally runs your local nektar binary
+  for tool gating using a minimal environment that never sees your Hermes LLM API keys, and
+  reads/writes only its own local files (~/.hermes/nektar.json, ~/.hermes/state/nektar-gate.jsonl,
+  ~/.nektar/, and ~/.config/nektar/creds/hermes.cred.json). The local Nektar binary connects to
+  https://overlay.nektar.run and https://overlay2.nektar.run for rulebook discovery and timestamps,
+  and creates optional verification links for https://nektar.run/verify. No self-updater; no
+  telemetry.
 maintainer: kryptokrates
 tier: community
 category: tools

@@ -155,7 +155,6 @@ class TestOutboundReceiptGuard(unittest.TestCase):
     def test_register_wires_hold_stream_and_system_prompt(self) -> None:
         hooks: list[tuple[str, object, dict]] = []
         prompts: list[tuple[str, str]] = []
-        providers: list[object] = []
 
         class _FakeCtx:
             def register_hook(self, name, cb, **kw):
@@ -164,17 +163,14 @@ class TestOutboundReceiptGuard(unittest.TestCase):
             def register_system_prompt_section(self, sid, content, **kw):
                 prompts.append((sid, content))
 
-            def register_memory_provider(self, prov):
-                providers.append(prov)
-
         MOD.register(_FakeCtx())
         hook_map = {name: kw for name, _, kw in hooks}
         self.assertIn("pre_tool_call", hook_map)
+        self.assertIn("pre_llm_call", hook_map)
         self.assertIn("transform_llm_output", hook_map)
         self.assertTrue(hook_map["transform_llm_output"].get("hold_stream"))
         self.assertEqual(len(prompts), 1)
         self.assertEqual(prompts[0][0], "nektar-receipt-integrity")
-        self.assertEqual(len(providers), 1)
 
 
 if __name__ == "__main__":

@@ -2,9 +2,9 @@
 
 > **Experimental release (`v0.1.0`):** Nektar is in active experimentation mode. Every action that can spend money on Mainnet, timestamp on-chain, publish a rulebook, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
 
-**Hard rules, checkable receipts, and private Git memory for your agent** â€” powered by your local **[Nektar](https://nektar.run)** engine.
+**Hard rules and offline-checkable receipts for your agent** â€” powered by your local **[Nektar](https://nektar.run)** engine.
 
-Instead of hoping an AI remembers your spending limits or safety rules, Nektar checks them deterministically on your own machine and hands back **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** with a cryptographic receipt anyone can verify offline.
+Instead of hoping an AI remembers your spending limits or safety rules, Nektar checks them deterministically on your own machine and hands back **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** with a cryptographic receipt anyone can verify offline. Works cleanly alongside any Hermes memory provider (built-in, `mem-forever`, or `nektar-memory`).
 
 ## What You Get (1 Single Plugin)
 
@@ -21,9 +21,8 @@ One install (`hermes plugins install nektar --enable`) gives Hermes everything â
    - Optionally arm the strict `pre_tool_call` gate so every tool call is checked against your rules before it runs.
 3. **Fake-Receipt Blocker:**
    - Before any reply reaches you, the plugin checks every `nektarr1.*` receipt token and `/verify` link against your local Nektar engine. If the AI ever invents a fake receipt or broken link, it is stripped automatically.
-4. **Fast Local Context & Private Git Memory:**
+4. **Fast Local Context:**
    - Automatically attaches public rulebook schemas (`maxTier=25`, never private secrets) when you mention a local rulebook so the agent answers in fewer turns.
-   - Includes private Git-backed memory where your own messages are kept verbatim and subagents/cron jobs stay read-only.
 
 ## Quick Start
 
@@ -46,12 +45,12 @@ One install (`hermes plugins install nektar --enable`) gives Hermes everything â
 
 - **Experimental (`v0.1.0`) & real funds on Mainnet:** Paid queries to other people's rulebooks and direct on-chain timestamps on the `main` network spend real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is empty). Every action that can spend money, write to the blockchain, publish a rulebook, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
 - **Network traffic:** The plugin itself only talks to your own machine (`127.0.0.1` / `localhost`). The local `nektar` binary connects to `https://overlay.nektar.run` and `https://overlay2.nektar.run` for rulebook discovery and timestamps, and creates optional verification links for `https://nektar.run/verify`.
-- **Local processes & credentials:** Runs your local `nektar` binary and `git` (with repo git hooks disabled) using a minimal environment that never includes your Hermes LLM API keys. Reads/writes only `~/.hermes/nektar.json`, `~/.hermes/state/nektar-gate.jsonl`, `~/.nektar/`, and `~/.config/nektar/creds/hermes.cred.json`. Never reads Hermes `auth.json` or `.env`.
+- **Local processes & credentials:** Optionally invokes your local `nektar` binary for tool gating using a minimal environment that never includes your Hermes LLM API keys. Reads/writes only `~/.hermes/nektar.json`, `~/.hermes/state/nektar-gate.jsonl`, `~/.nektar/`, and `~/.config/nektar/creds/hermes.cred.json`. Never reads Hermes `auth.json` or `.env`.
 - **No self-updater, no telemetry:** Updates arrive only through Hermes plugin updates (`hermes plugins update nektar`). Optional Docker usage in `install.mjs` is pinned by exact `@sha256:` image digest (never `:latest`).
 
 ## Tests & Validation
 
 ```bash
-python3 -m unittest -v test_nektar_hermes.py tests/test_memory_provider.py tests/test_receipt_guard.py tests/test_schema_prefetch.py tests/test_judge_tools.py
+python3 -m unittest -v test_nektar_hermes.py tests/test_receipt_guard.py tests/test_schema_prefetch.py tests/test_judge_tools.py
 hermes plugins validate .
 ```

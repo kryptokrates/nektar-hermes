@@ -1,4 +1,4 @@
-"""Nektar v0.1.0 (experimental) Robot Judge native tools, fail-closed pre_tool_call gate & Sovereign MemoryProvider for Hermes Agent.
+"""Nektar v0.1.0 (experimental) Robot Judge native tools, Mainnet approval gate & outbound receipt verifier for Hermes Agent.
 
 Thin plug adapter — zero policy logic lives here. Every tool invocation is gated synchronously by the
 local pure-Go `nektar gate -client hermes` binary using the agent's self-custodied out-of-workspace
@@ -29,20 +29,6 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
-
-try:
-    from .memory_provider import NektarMemoryProvider
-except ImportError:
-    try:
-        from memory_provider import NektarMemoryProvider  # type: ignore[no-redef]
-    except ImportError:
-        _mp_spec = importlib.util.spec_from_file_location(
-            "nektar_hermes_memory_provider", Path(__file__).resolve().parent / "memory_provider.py"
-        )
-        assert _mp_spec and _mp_spec.loader
-        _mp_mod = importlib.util.module_from_spec(_mp_spec)
-        _mp_spec.loader.exec_module(_mp_mod)
-        NektarMemoryProvider = _mp_mod.NektarMemoryProvider  # type: ignore[misc]
 
 try:
     from .receipt_guard import RECEIPT_INTEGRITY_PROMPT, guard_llm_output, has_candidate_receipts_or_links
@@ -604,7 +590,7 @@ def on_pre_llm_call(**kwargs: Any) -> Optional[dict[str, Any]]:
 
 
 def register(ctx: Any) -> None:
-    """Hermes Agent plugin entrypoint (pre_tool_call gate + pre_llm_call prefetch + outbound receipt guard + Sovereign MemoryProvider)."""
+    """Hermes Agent standalone plugin entrypoint (5 native tools + pre_tool_call + pre_llm_call + transform_llm_output)."""
     cfg = _load_config()
     ctx.register_hook("pre_tool_call", on_pre_tool_call)
     ctx.register_hook("pre_llm_call", on_pre_llm_call)
@@ -617,11 +603,9 @@ def register(ctx: Any) -> None:
     tools_count = register_nektar_tools(ctx, _load_config)
     if hasattr(ctx, "register_system_prompt_section"):
         ctx.register_system_prompt_section("nektar-receipt-integrity", RECEIPT_INTEGRITY_PROMPT)
-    if hasattr(ctx, "register_memory_provider"):
-        ctx.register_memory_provider(NektarMemoryProvider())
     log.info(
         "nektar-hermes v0.1.0 registered %d tools + pre_tool_call + pre_llm_call(prefetch=%s) + "
-        "transform_llm_output(hold_stream=%s) + nektar-receipt-integrity + NektarMemoryProvider",
+        "transform_llm_output(hold_stream=%s) + nektar-receipt-integrity",
         tools_count,
         cfg.get("schema_prefetch_enabled", True),
         hold_stream,

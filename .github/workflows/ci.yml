@@ -22,15 +22,16 @@ jobs:
       - name: Run Python unit tests, manifest checks & JS syntax check
         run: |
           python3 -m unittest -v test_nektar_hermes.py
-          python3 -m unittest -v tests/test_memory_provider.py
           python3 -m unittest -v tests/test_receipt_guard.py
           python3 -m unittest -v tests/test_schema_prefetch.py
           python3 -m unittest -v tests/test_judge_tools.py
           node --check install.mjs
           grep -q '^name: nektar$' plugin.yaml
           grep -q '^version: 0.1.0$' plugin.yaml
+          grep -q '^kind: standalone$' plugin.yaml
           grep -q 'nektar_adjudicate' plugin.yaml
           grep -q 'pre_tool_call' plugin.yaml
           grep -q 'pre_llm_call' plugin.yaml
           grep -q 'transform_llm_output' plugin.yaml
+          ! grep -q 'register_memory_provider' __init__.py
           ! grep -q ':latest' install.mjs

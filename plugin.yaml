@@ -2,12 +2,12 @@ name: nektar
 version: 0.1.0
 kind: standalone
 manifest_version: 2
-description: "Hard rules, checkable receipts, and private Git memory for your agent — powered by your local Nektar engine (experimental v0.1.0)."
+description: "Hard rules, checkable receipts, and bounded micropayments for your agent — powered by your local Nektar engine (experimental v0.1.0)."
 author: kryptokrates
 license: MIT
 homepage: https://nektar.run
 requires_hermes: ">=0.23.0"
-tags: [safety, rules, receipts, memory, bitcoin, payments]
+tags: [safety, rules, receipts, bitcoin, payments]
 provides_tools:
   - nektar_assert_fact
   - nektar_commit_rule

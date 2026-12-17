@@ -179,12 +179,15 @@ class TestNektarHermesPlugin(unittest.TestCase):
                 v_disarmed = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "echo 1"})
                 self.assertIsNone(v_disarmed)
 
-    def test_plugin_yaml_declares_kind_standalone(self) -> None:
-        """Hermes 0.23+ auto-classifies plugins calling register_memory_provider as kind='exclusive'
-        unless kind: standalone is explicitly declared — which silently skips pre_tool_call!"""
+    def test_plugin_yaml_declares_kind_standalone_without_memory_provider_hijack(self) -> None:
+        """Keep `nektar` a pure standalone plugin so `hermes plugins install nektar --enable`
+        adds it directly to `plugins.enabled` without hijacking the user's `memory.provider` slot."""
         manifest = (PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8")
+        init_src = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
         self.assertIn("kind: standalone", manifest)
         self.assertNotIn("setup:", manifest)
+        self.assertNotIn("register_memory_provider", init_src)
+        self.assertNotIn("MemoryProvider", init_src)
 
 
 if __name__ == "__main__":
