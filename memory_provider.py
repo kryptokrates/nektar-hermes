@@ -1,4 +1,4 @@
-"""Nektar v0.6.1 Sovereign MemoryProvider for Hermes Agent (Mem-Forever + LightBSV Glass Wall).
+"""Nektar v0.1.0 (experimental) Sovereign MemoryProvider for Hermes Agent (Mem-Forever + LightBSV Glass Wall).
 
 Implements the 5 battle-tested production lifecycle patterns alongside Nektar's fail-closed
 `on_pre_tool_call` Robot Judge gate:

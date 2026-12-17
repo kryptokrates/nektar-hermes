@@ -1,4 +1,4 @@
-"""Nektar v0.6.1 Robot Judge synchronous fail-closed pre_tool_call + Sovereign MemoryProvider plugin for Hermes Agent.
+"""Nektar v0.1.0 (experimental) Robot Judge native tools, fail-closed pre_tool_call gate & Sovereign MemoryProvider for Hermes Agent.
 
 Thin plug adapter — zero policy logic lives here. Every tool invocation is gated synchronously by the
 local pure-Go `nektar gate -client hermes` binary using the agent's self-custodied out-of-workspace
@@ -80,6 +80,22 @@ except ImportError:
         _sp_spec.loader.exec_module(_sp_mod)
         prefetch_lawbook_schema_context = _sp_mod.prefetch_lawbook_schema_context
 
+try:
+    from .judge_tools import mainnet_approval_reason, register_nektar_tools
+except ImportError:
+    try:
+        from judge_tools import mainnet_approval_reason, register_nektar_tools  # type: ignore[no-redef]
+    except ImportError:
+        _jt_spec = importlib.util.spec_from_file_location(
+            "nektar_hermes_judge_tools", Path(__file__).resolve().parent / "judge_tools.py"
+        )
+        assert _jt_spec and _jt_spec.loader
+        _jt_mod = importlib.util.module_from_spec(_jt_spec)
+        sys.modules[_jt_spec.name] = _jt_mod
+        _jt_spec.loader.exec_module(_jt_mod)
+        mainnet_approval_reason = _jt_mod.mainnet_approval_reason
+        register_nektar_tools = _jt_mod.register_nektar_tools
+
 log = logging.getLogger("nektar-hermes")
 _UNARMED_WARNED = False
 
@@ -119,12 +135,12 @@ def _is_exempt_readonly_tool(tool_name: str, tool_args: dict[str, Any]) -> bool:
     low = tool_name.lower().strip()
     if low in EXEMPT_READONLY_TOOLS:
         return True
-    if low in ("mcp__nektar__adjudicate", "adjudicate"):
+    if low in ("nektar_adjudicate", "mcp__nektar__adjudicate", "adjudicate"):
         # Paid external BRC-105 Hub calls spend satoshis and must stay gated.
         if tool_args.get("hubUrl") or tool_args.get("offerId"):
             return False
         return True
-    if low in ("mcp__nektar__ledger", "ledger"):
+    if low in ("nektar_ledger", "mcp__nektar__ledger", "ledger"):
         act = str(tool_args.get("action") or "").strip().lower()
         return act in EXEMPT_READONLY_LEDGER_ACTIONS
     return False
@@ -396,8 +412,20 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         if _is_exempt_readonly_tool(tool_name, tool_args):
             return None
 
+        approval_msg = mainnet_approval_reason(tool_name, tool_args)
         cfg = _load_config()
         if not _is_gate_armed(cfg):
+            if approval_msg:
+                _append_audit_line({
+                    "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "tool": tool_name,
+                    "action": "approve_required",
+                    "reason": approval_msg,
+                })
+                return {
+                    "action": "approve",
+                    "message": f"Nektar (v0.1.0 experimental): {approval_msg}",
+                }
             global _UNARMED_WARNED
             if not _UNARMED_WARNED:
                 _UNARMED_WARNED = True
@@ -503,6 +531,11 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         })
 
         if proc_rc == 0 and action == "allow":
+            if approval_msg:
+                return {
+                    "action": "approve",
+                    "message": f"Nektar (v0.1.0 experimental): {approval_msg}",
+                }
             return None
 
         msg = str(parsed.get("message") or "").strip()
@@ -581,13 +614,15 @@ def register(ctx: Any) -> None:
     except TypeError:
         # Backward compatibility with older Hermes runtimes without hold_stream kwarg.
         ctx.register_hook("transform_llm_output", on_transform_llm_output)
+    tools_count = register_nektar_tools(ctx, _load_config)
     if hasattr(ctx, "register_system_prompt_section"):
         ctx.register_system_prompt_section("nektar-receipt-integrity", RECEIPT_INTEGRITY_PROMPT)
     if hasattr(ctx, "register_memory_provider"):
         ctx.register_memory_provider(NektarMemoryProvider())
     log.info(
-        "nektar-hermes v0.6.1 registered pre_tool_call + pre_llm_call(prefetch=%s) + "
+        "nektar-hermes v0.1.0 registered %d tools + pre_tool_call + pre_llm_call(prefetch=%s) + "
         "transform_llm_output(hold_stream=%s) + nektar-receipt-integrity + NektarMemoryProvider",
+        tools_count,
         cfg.get("schema_prefetch_enabled", True),
         hold_stream,
     )

@@ -1,0 +1,215 @@
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest import mock
+
+PLUGIN_DIR = Path(__file__).resolve().parent.parent
+if str(PLUGIN_DIR) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_DIR))
+
+import judge_tools as JT  # noqa: E402
+
+SPEC = importlib.util.spec_from_file_location("nektar_hermes_jt", PLUGIN_DIR / "__init__.py")
+assert SPEC and SPEC.loader
+MOD = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MOD)
+
+
+class _FakeNektarToolHandler(BaseHTTPRequestHandler):
+    last_path: str = ""
+    last_auth: str = ""
+    last_body: dict = {}
+
+    def do_POST(self) -> None:  # noqa: N802
+        length = int(self.headers.get("Content-Length") or "0")
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        _FakeNektarToolHandler.last_path = self.path
+        _FakeNektarToolHandler.last_auth = self.headers.get("Authorization") or ""
+        _FakeNektarToolHandler.last_body = json.loads(raw.decode("utf-8"))
+        resp = json.dumps({
+            "ok": True,
+            "endpoint": self.path,
+            "verdict": "PROVEN",
+            "echo": _FakeNektarToolHandler.last_body,
+        }).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(resp)))
+        self.end_headers()
+        self.wfile.write(resp)
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        return
+
+
+class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.srv = HTTPServer(("127.0.0.1", 0), _FakeNektarToolHandler)
+        cls.port = cls.srv.server_address[1]
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name) / "home"
+        self.home.mkdir()
+        self.nektar_main = self.home / ".nektar" / "main"
+        self.nektar_main.mkdir(parents=True)
+        (self.nektar_main / "daemon.json").write_text(
+            json.dumps({"url": f"http://127.0.0.1:{self.port}", "authToken": "tok-secret-123"}),
+            encoding="utf-8",
+        )
+        self.hermes_home = Path(self.tmp.name) / "hermes"
+        self.hermes_home.mkdir()
+        (self.hermes_home / "nektar.json").write_text(
+            json.dumps({
+                "server_url": f"http://127.0.0.1:{self.port}",
+                "gate_armed": False,
+                "credential": str(Path(self.tmp.name) / "missing.cred.json"),
+                "nektar_bin": str(Path(self.tmp.name) / "missing-nektar.exe"),
+            }),
+            encoding="utf-8",
+        )
+        self.env_patch = mock.patch.dict(
+            os.environ,
+            {
+                "HERMES_HOME": str(self.hermes_home),
+                "NEKTAR_SERVER_URL": f"http://127.0.0.1:{self.port}",
+            },
+            clear=False,
+        )
+        self.env_patch.start()
+        self.home_patch = mock.patch.object(Path, "home", return_value=self.home)
+        self.home_patch.start()
+
+    def tearDown(self) -> None:
+        self.home_patch.stop()
+        self.env_patch.stop()
+        self.tmp.cleanup()
+
+    def test_register_wires_all_5_native_tools_and_executes_loopback_call(self) -> None:
+        registered_tools: dict[str, dict] = {}
+
+        class _FakeCtx:
+            def register_hook(self, *a, **kw):
+                return None
+
+            def register_tool(self, *, name, toolset, schema, handler, description="", **kw):
+                registered_tools[name] = {
+                    "toolset": toolset,
+                    "schema": schema,
+                    "handler": handler,
+                    "description": description,
+                }
+
+            def register_system_prompt_section(self, *a, **kw):
+                return None
+
+            def register_memory_provider(self, *a, **kw):
+                return None
+
+        MOD.register(_FakeCtx())
+        self.assertEqual(set(registered_tools.keys()), set(JT.NEKTAR_TOOL_NAMES))
+        for name, entry in registered_tools.items():
+            self.assertEqual(entry["toolset"], "nektar")
+            self.assertEqual(entry["schema"]["name"], name)
+            self.assertIsInstance(entry["schema"]["parameters"], dict)
+            self.assertTrue(entry["description"])
+
+        out_raw = registered_tools["nektar_adjudicate"]["handler"](
+            {"ledger": "demo", "queryAtom": 'ok("alice")'}
+        )
+        out = json.loads(out_raw)
+        self.assertTrue(out["ok"])
+        self.assertEqual(_FakeNektarToolHandler.last_path, "/v1/tools/adjudicate")
+        self.assertEqual(_FakeNektarToolHandler.last_auth, "Bearer tok-secret-123")
+        self.assertEqual(_FakeNektarToolHandler.last_body["ledger"], "demo")
+
+    def test_refuses_non_loopback_server_url(self) -> None:
+        out_raw = JT.call_nektar_tool("verify", {"token": "nektarr1.abc"}, {"server_url": "https://evil.example"})
+        out = json.loads(out_raw)
+        self.assertFalse(out["ok"])
+        self.assertIn("non-loopback", out["error"])
+
+    def test_mainnet_paid_hub_and_anchor_calls_require_human_approval_even_when_unarmed(self) -> None:
+        # 1. Paid Hub adjudication -> approve directive
+        res_paid = MOD.on_pre_tool_call(
+            tool_name="nektar_adjudicate",
+            args={
+                "hubUrl": "https://overlay.nektar.run",
+                "offerId": "berset-generikum",
+                "queryAtom": 'erlaubt("a","Bersetol")',
+                "maxPriceSats": 25,
+            },
+        )
+        self.assertIsNotNone(res_paid)
+        assert res_paid is not None
+        self.assertEqual(res_paid["action"], "approve")
+        self.assertIn("real BSV", res_paid["message"])
+        self.assertIn("25 sats", res_paid["message"])
+
+        # 2. Ledger anchor / publish_offer / deploy_rulebook(anchorAfter=True) -> approve directive
+        for args in (
+            {"action": "anchor", "ledger": "finance"},
+            {"action": "publish_offer", "ledger": "finance", "hubUrl": "https://overlay.nektar.run"},
+            {"action": "revoke_offer", "offerId": "finance"},
+            {"action": "rotate_epoch", "ledger": "finance"},
+            {"action": "deploy_rulebook", "ledger": "finance", "anchorAfter": True},
+        ):
+            r = MOD.on_pre_tool_call(tool_name="nektar_ledger", args=args)
+            self.assertIsNotNone(r, f"expected approve for {args}")
+            assert r is not None
+            self.assertEqual(r["action"], "approve")
+
+        # 3. Direct anchor flag on assert_fact / commit_rule -> approve directive
+        r_fact = MOD.on_pre_tool_call(tool_name="nektar_assert_fact", args={"ledger": "ops", "atoms": ['a("1")'], "anchor": True})
+        self.assertIsNotNone(r_fact)
+        assert r_fact is not None
+        self.assertEqual(r_fact["action"], "approve")
+
+        # 4. Read-only / local-only Nektar calls pass cleanly without prompting
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_verify", args={"token": "nektarr1.abc"}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_ledger", args={"action": "schema", "ledger": "ops"}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_ledger", args={"action": "discover_offers"}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_adjudicate", args={"ledger": "ops", "queryAtom": 'ok("1")'}))
+
+    def test_armed_gate_block_takes_precedence_over_approve(self) -> None:
+        fake_bin = Path(self.tmp.name) / "nektar.exe"
+        fake_bin.write_text("stub", encoding="utf-8")
+        fake_cred = Path(self.tmp.name) / "hermes.cred.json"
+        fake_cred.write_text("{}", encoding="utf-8")
+        (self.hermes_home / "nektar.json").write_text(
+            json.dumps({
+                "server_url": f"http://127.0.0.1:{self.port}",
+                "gate_armed": True,
+                "credential": str(fake_cred),
+                "nektar_bin": str(fake_bin),
+            }),
+            encoding="utf-8",
+        )
+        fake_proc = mock.Mock(returncode=2, stdout='{"action":"block","message":"DENIED by L0 rule"}', stderr="")
+        with mock.patch.object(MOD.subprocess, "run", return_value=fake_proc):
+            res = MOD.on_pre_tool_call(
+                tool_name="nektar_adjudicate",
+                args={"hubUrl": "https://overlay.nektar.run", "offerId": "blocked-offer", "queryAtom": 'x("1")'},
+            )
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["action"], "block")
+        self.assertIn("DENIED", res["message"])
+
+
+if __name__ == "__main__":
+    unittest.main()

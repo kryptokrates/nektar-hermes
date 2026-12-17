@@ -4,20 +4,25 @@ name: nektar
 title: Nektar Robot Judge
 repo: https://github.com/kryptokrates/nektar-hermes
 sha: "<REPLACE_WITH_40_CHAR_COMMIT_SHA>"
-version: "0.6.1"
+version: "0.1.0"
 description: >-
-  Deterministic Robot Judge & Sovereign MemoryProvider for Hermes Agent: synchronous fail-closed
-  pre_tool_call policy gate, loopback Law Book schema prefetcher (maxTier=25), fail-closed outbound
-  receipt verification guard (blocks fabricated nektarr1.* tokens and /verify links before display),
-  and owner-only encrypted Git memory. Pair with nektar-mcp (subdir: mcp) for the untrusted local
-  Nektar MCP server (assert_fact, commit_rule, adjudicate, verify, ledger).
-  Disclosure — on the main network, paid Hub queries (BRC-105 HTTP 402) and direct on-chain anchoring
-  in the user-installed nektar binary spend real BSV satoshis (bounded by maxPriceSats, SpendGuard,
-  and optional BRC-181 caps; 0-sat sponsored notarization is also available). The plugin itself only
-  calls loopback (127.0.0.1/localhost) for schema prefetch and receipt checks, spawns the user-installed
-  nektar binary (reproducibly built with GitHub SLSA provenance attestations) and local git (with
-  core.hooksPath quarantined) under a stripped environment with zero LLM API keys passed through,
-  and reads/writes ~/.hermes/nektar.json, ~/.hermes/state/nektar-gate.jsonl, ~/.nektar/, and
+  Experimental (v0.1.0) single-plugin Nektar Robot Judge & Sovereign MemoryProvider for Hermes Agent:
+  registers 5 native deterministic Datalog/Mangle tools (nektar_assert_fact, nektar_commit_rule,
+  nektar_adjudicate, nektar_verify, nektar_ledger) talking over loopback HTTP to the user's local
+  Nektar daemon, paired with a worst-wins pre_tool_call gate (Mainnet human-approval gate + optional
+  fail-closed nektar gate hard lock), loopback Law Book schema prefetcher (maxTier=25), fail-closed
+  outbound receipt verifier (blocks fabricated nektarr1.* tokens and /verify links before display),
+  and owner-only encrypted Git memory.
+  Disclosure — experimental software; on the main network, paid Hub queries (BRC-105 HTTP 402) and
+  direct on-chain anchoring in the user-installed nektar binary spend real BSV satoshis (bounded by
+  maxPriceSats, SpendGuard, and optional BRC-181 caps; 0-sat sponsored notarization is also available).
+  Every paid Hub query, BSV anchor, Hub offer publish/revoke, and epoch rotation returns Hermes's
+  approve directive in pre_tool_call so the user confirms before execution and unattended runs fail
+  closed. The Python plugin itself makes only strictly validated loopback HTTP calls
+  (127.0.0.1/localhost), spawns the user-installed nektar binary (reproducibly built with GitHub SLSA
+  provenance attestations) and local git (with core.hooksPath quarantined) under a stripped
+  environment with zero LLM API keys passed through, and reads/writes ~/.hermes/nektar.json,
+  ~/.hermes/state/nektar-gate.jsonl, ~/.nektar/ (daemon discovery & http-token), and
   ~/.config/nektar/creds/hermes.cred.json. The local nektar binary communicates with the bare-origin
   Hubs at https://overlay.nektar.run and https://overlay2.nektar.run and emits optional verification
   links for https://nektar.run/verify. No self-updater; zero telemetry.
@@ -29,7 +34,12 @@ requires_hermes: ">=0.23.0"
 readme: true
 platforms: []
 capabilities:
-  provides_tools: []
+  provides_tools:
+    - nektar_assert_fact
+    - nektar_commit_rule
+    - nektar_adjudicate
+    - nektar_verify
+    - nektar_ledger
   provides_hooks:
     - pre_tool_call
     - pre_llm_call

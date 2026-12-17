@@ -25,9 +25,11 @@ jobs:
           python3 -m unittest -v tests/test_memory_provider.py
           python3 -m unittest -v tests/test_receipt_guard.py
           python3 -m unittest -v tests/test_schema_prefetch.py
-          python3 -c 'import json; p=json.load(open("mcp/plugin.json")); m=json.load(open("mcp/mcp.json")); assert p["extensions"]["com.nousresearch.hermes"]["servers"]["nektar"]["trust"]=="untrusted"; assert m["mcpServers"]["nektar"]["type"]=="stdio"'
+          python3 -m unittest -v tests/test_judge_tools.py
           node --check install.mjs
           grep -q '^name: nektar$' plugin.yaml
+          grep -q '^version: 0.1.0$' plugin.yaml
+          grep -q 'nektar_adjudicate' plugin.yaml
           grep -q 'pre_tool_call' plugin.yaml
           grep -q 'pre_llm_call' plugin.yaml
           grep -q 'transform_llm_output' plugin.yaml

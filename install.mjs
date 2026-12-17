@@ -1,9 +1,9 @@
-// nektar-hermes v0.6.1 standalone MCP helper — registers a local pure-Go `nektar` binary
-// (or the digest-pinned v0.6.1 OCI container image, never a mutable tag) with Hermes.
+// nektar-hermes v0.1.0 (experimental) optional standalone helper — creates starter
+// ~/.hermes/nektar.json and optionally registers a local `nektar` binary (or digest-pinned OCI
+// image, never a mutable tag) as an MCP server for non-plugin workflows.
 //
-// Preferred Hermes Catalog install:
+// Preferred single-plugin Hermes install (registers all 5 tools + hooks + MemoryProvider):
 //   hermes plugins install nektar --enable
-//   hermes plugins install nektar-mcp --enable
 //
 // Standalone usage: node install.mjs [path-to-nektar-bin]
 import { spawnSync } from 'node:child_process'
