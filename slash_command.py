@@ -218,17 +218,23 @@ def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
     if rules_by_tier:
         lines.append("- **Visible rules:**")
         shown = 0
+        seen_clauses: set[tuple[str, str]] = set()
         for tier_key in sorted(rules_by_tier.keys(), key=lambda k: int(k) if str(k).isdigit() else 999):
             clauses = rules_by_tier.get(tier_key)
             if not isinstance(clauses, list):
                 continue
             for clause in clauses:
+                norm_clause = str(clause).strip()
+                dedup_key = (str(tier_key), norm_clause)
+                if not norm_clause or dedup_key in seen_clauses:
+                    continue
+                seen_clauses.add(dedup_key)
                 if shown >= 12:
                     break
-                lines.append(f"  - `[Tier {tier_key}]` `{clause}`")
+                lines.append(f"  - `[Tier {tier_key}]` `{norm_clause}`")
                 shown += 1
-        if rule_count and shown < rule_count:
-            lines.append(f"  *(showing {shown} of {rule_count} visible rules)*")
+        if len(seen_clauses) > shown:
+            lines.append(f"  *(showing {shown} of {len(seen_clauses)} unique visible rules)*")
     else:
         lines.append("- **Visible rules:** *(none at Tier ≤ 25)*")
     return "\n".join(lines)
