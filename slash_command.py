@@ -15,14 +15,28 @@ Security & UX invariants:
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import sys
 import zlib
 from typing import Any, Callable, Optional
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+
+def _load_sibling_module(short_name: str, reg_name: str) -> Any:
+    cached = sys.modules.get(reg_name) or sys.modules.get(short_name)
+    if cached is not None:
+        return cached
+    spec = importlib.util.spec_from_file_location(reg_name, Path(__file__).resolve().parent / f"{short_name}.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[reg_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
 
 try:
     from .judge_tools import (
@@ -40,20 +54,36 @@ try:
         list_attached_vaults,
     )
 except ImportError:
-    from judge_tools import (  # type: ignore[no-redef]
-        call_nektar_get,
-        call_nektar_post,
-        discover_loopback_daemon,
-        ensure_local_daemon_running,
-        find_local_nektar_binary,
-        install_command_for_os,
-    )
-    from receipt_guard import discover_loopback_memory_daemon, verify_receipt_token  # type: ignore[no-redef]
-    from obsidian_vaults import (  # type: ignore[no-redef]
-        attach_obsidian_vault,
-        discover_obsidian_vaults,
-        list_attached_vaults,
-    )
+    try:
+        from judge_tools import (  # type: ignore[no-redef]
+            call_nektar_get,
+            call_nektar_post,
+            discover_loopback_daemon,
+            ensure_local_daemon_running,
+            find_local_nektar_binary,
+            install_command_for_os,
+        )
+        from receipt_guard import discover_loopback_memory_daemon, verify_receipt_token  # type: ignore[no-redef]
+        from obsidian_vaults import (  # type: ignore[no-redef]
+            attach_obsidian_vault,
+            discover_obsidian_vaults,
+            list_attached_vaults,
+        )
+    except ImportError:
+        _jt = _load_sibling_module("judge_tools", "nektar_hermes_judge_tools")
+        _rg = _load_sibling_module("receipt_guard", "nektar_hermes_receipt_guard")
+        _ov = _load_sibling_module("obsidian_vaults", "nektar_hermes_obsidian_vaults")
+        call_nektar_get = _jt.call_nektar_get
+        call_nektar_post = _jt.call_nektar_post
+        discover_loopback_daemon = _jt.discover_loopback_daemon
+        ensure_local_daemon_running = _jt.ensure_local_daemon_running
+        find_local_nektar_binary = _jt.find_local_nektar_binary
+        install_command_for_os = _jt.install_command_for_os
+        discover_loopback_memory_daemon = _rg.discover_loopback_memory_daemon
+        verify_receipt_token = _rg.verify_receipt_token
+        attach_obsidian_vault = _ov.attach_obsidian_vault
+        discover_obsidian_vaults = _ov.discover_obsidian_vaults
+        list_attached_vaults = _ov.list_attached_vaults
 
 _VALID_SHARD_RE = re.compile(r"^[A-Za-z0-9._/-]{1,80}$")
 _TOKEN_PREFIX = "nektarr1."

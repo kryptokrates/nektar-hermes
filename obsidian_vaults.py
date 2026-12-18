@@ -8,6 +8,7 @@ Nektar memory engine (`/v1/vaults`, `/v1/vaults/attach`, `/v1/vaults/refresh-rul
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,19 @@ from urllib.request import Request, urlopen
 try:
     from .receipt_guard import discover_loopback_memory_daemon
 except ImportError:
-    from receipt_guard import discover_loopback_memory_daemon  # type: ignore[no-redef]
+    try:
+        from receipt_guard import discover_loopback_memory_daemon  # type: ignore[no-redef]
+    except ImportError:
+        _rg_mod = sys.modules.get("nektar_hermes_receipt_guard")
+        if _rg_mod is None:
+            _rg_spec = importlib.util.spec_from_file_location(
+                "nektar_hermes_receipt_guard", Path(__file__).resolve().parent / "receipt_guard.py"
+            )
+            assert _rg_spec and _rg_spec.loader
+            _rg_mod = importlib.util.module_from_spec(_rg_spec)
+            sys.modules[_rg_spec.name] = _rg_mod
+            _rg_spec.loader.exec_module(_rg_mod)
+        discover_loopback_memory_daemon = _rg_mod.discover_loopback_memory_daemon  # type: ignore[assignment]
 
 
 def candidate_obsidian_registry_paths() -> list[Path]:

@@ -52,6 +52,20 @@ except ImportError:
         has_candidate_receipts_or_links = _rg_mod.has_candidate_receipts_or_links
 
 try:
+    from . import obsidian_vaults as _ov_preload  # noqa: F401
+except ImportError:
+    try:
+        import obsidian_vaults as _ov_preload  # type: ignore[no-redef]  # noqa: F401
+    except ImportError:
+        _ov_spec = importlib.util.spec_from_file_location(
+            "nektar_hermes_obsidian_vaults", Path(__file__).resolve().parent / "obsidian_vaults.py"
+        )
+        if _ov_spec and _ov_spec.loader:
+            _ov_mod = importlib.util.module_from_spec(_ov_spec)
+            sys.modules[_ov_spec.name] = _ov_mod
+            _ov_spec.loader.exec_module(_ov_mod)
+
+try:
     from .schema_prefetch import prefetch_lawbook_schema_context
 except ImportError:
     try:

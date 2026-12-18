@@ -757,6 +757,31 @@ TOOL_SPECS: list[dict[str, Any]] = [
 ]
 
 
+def _best_effort_refresh_vault_mirrors(cfg: dict[str, Any]) -> None:
+    try:
+        _ov_mod = sys.modules.get("nektar_hermes_obsidian_vaults")
+        if _ov_mod is None:
+            try:
+                from . import obsidian_vaults as _ov_mod  # type: ignore[no-redef]
+            except ImportError:
+                try:
+                    import obsidian_vaults as _ov_mod  # type: ignore[no-redef]
+                except ImportError:
+                    import importlib.util as _ilu
+                    _ov_spec = _ilu.spec_from_file_location(
+                        "nektar_hermes_obsidian_vaults",
+                        Path(__file__).resolve().parent / "obsidian_vaults.py",
+                    )
+                    if _ov_spec and _ov_spec.loader:
+                        _ov_mod = _ilu.module_from_spec(_ov_spec)
+                        sys.modules[_ov_spec.name] = _ov_mod
+                        _ov_spec.loader.exec_module(_ov_mod)
+        if _ov_mod is not None and hasattr(_ov_mod, "refresh_vault_rule_mirrors"):
+            _ov_mod.refresh_vault_rule_mirrors(cfg)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def register_nektar_tools(
     ctx: Any,
     load_config_fn: Callable[[], dict[str, Any]],
@@ -777,21 +802,18 @@ def register_nektar_tools(
                 merged.update(kwargs)
                 cfg = load_config_fn()
                 if ep == "ledger":
-                    return _handle_nektar_ledger(merged, cfg, t_s)
+                    res_led = _handle_nektar_ledger(merged, cfg, t_s)
+                    act = str(merged.get("action") or "").strip().lower()
+                    if act in ("setup_rulebook", "import_zip", "rotate_epoch", "set_domains"):
+                        _best_effort_refresh_vault_mirrors(cfg)
+                    return res_led
                 if ep == "adjudicate" and merged.get("offerId") and not str(merged.get("hubUrl") or "").strip():
                     resolved_hub = _resolve_offer_hub_url(str(merged.get("offerId") or ""), cfg)
                     if resolved_hub:
                         merged["hubUrl"] = resolved_hub
                 res = call_nektar_tool(ep, merged, cfg, timeout_s=t_s)
                 if ep in ("assert_fact", "commit_rule"):
-                    try:
-                        try:
-                            from .obsidian_vaults import refresh_vault_rule_mirrors
-                        except ImportError:
-                            from obsidian_vaults import refresh_vault_rule_mirrors  # type: ignore[no-redef]
-                        refresh_vault_rule_mirrors(cfg)
-                    except Exception:  # noqa: BLE001
-                        pass
+                    _best_effort_refresh_vault_mirrors(cfg)
                 if ep == "adjudicate" and (merged.get("offerId") or merged.get("hubUrl")):
                     res = _enrich_insufficient_funds_error(res, cfg)
                 return res
