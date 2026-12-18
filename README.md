@@ -2,16 +2,18 @@
 
 > **Experimental release (`v0.1.0`):** Nektar is in active experimentation mode. Every action that can spend money on Mainnet, timestamp on-chain, publish a rulebook, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
 
-**Hard rules and offline-checkable receipts for your agent** — powered by your local **[Nektar](https://nektar.run)** engine.
+**Your encrypted AI Second Brain + deterministic rule shield** — powered by your local **[Nektar](https://nektar.run)** engine (works free at **0 sats**, zero Obsidian plugins needed).
 
-Instead of hoping an AI remembers your spending limits or safety rules, Nektar checks them deterministically on your own machine and hands back **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** with a cryptographic receipt anyone can verify offline. Works cleanly alongside any Hermes memory provider (built-in, `mem-forever`, or `nektar-memory`).
+- **Single Source of Truth in Nektar:** Notes, `> [!LOCK]` encrypted secrets, Git branches/time-travel, and binding rules all live locally in Nektar — never duplicated across Hermes or Obsidian.
+- **Zero-Plugin Obsidian Integration:** Run `/nektar connect` to auto-discover your existing Obsidian vaults (`obsidian.json`). Notes sync 2-way in real time (`[[wikilinks]]`, graph, and `[!LOCKED]` stubs work natively), while active formal rules are mirrored automatically as a read-only view in `_nektar/ACTIVE_RULES.md`.
+- **Smart-Hybrid Git & Hard Rules:** Everyday notes save straight to `main`; multi-note scenarios and cleanups run on isolated draft branches (`diff` → `merge`). Binding rules return **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** with offline-verifiable `nektarr1.*` receipts.
 
 ## What You Get (1 Single Plugin)
 
 One install (`hermes plugins install nektar --enable`) gives Hermes everything — no second plugin and no manual MCP setup:
 
 1. **`/nektar` Slash Command** (works across Desktop, CLI, TUI, Telegram, Discord, and Slack with zero LLM tokens):
-   - Type `/nektar` for an interactive clickable menu, or run instant local subcommands: `/nektar status`, `/nektar list`, `/nektar sync` (`pair`, `join`, `now`, `mode`, `revoke`), `/nektar hubs`, `/nektar show <name>`, `/nektar verify <nektarr1...>`, `/nektar share <nektarr1...>` (zero-upload offline browser proof link), `/nektar start`, `/nektar doctor`, `/nektar examples`.
+   - Type `/nektar` for an interactive clickable menu, or run instant local subcommands: `/nektar connect` (starts Nektar, links Memory MCP & auto-discovers Obsidian vaults), `/nektar status`, `/nektar list`, `/nektar sync` (`pair`, `join`, `now`, `mode`, `revoke`), `/nektar hubs`, `/nektar show <name>`, `/nektar verify <nektarr1...>`, `/nektar share <nektarr1...>` (zero-upload offline browser proof link), `/nektar start`, `/nektar doctor`, `/nektar examples`.
 2. **5 Built-in Tools** (talk only to your local `nektar` daemon on `127.0.0.1`):
    - `nektar_assert_fact` — save structured facts (budgets, roles, limits, or private notes).
    - `nektar_commit_rule` — add strict yes/no rules and hard prohibitions that higher layers can never bypass.
@@ -64,6 +66,6 @@ One install (`hermes plugins install nektar --enable`) gives Hermes everything �
 ## Tests & Validation
 
 ```bash
-python3 -m unittest -v test_nektar_hermes.py tests/test_receipt_guard.py tests/test_schema_prefetch.py tests/test_judge_tools.py tests/test_slash_command.py
+python3 -m unittest -v test_nektar_hermes.py tests/test_receipt_guard.py tests/test_schema_prefetch.py tests/test_judge_tools.py tests/test_slash_command.py tests/test_obsidian_vaults.py
 hermes plugins validate .
 ```

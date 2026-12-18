@@ -1,0 +1,146 @@
+"""Zero-plugin Obsidian vault auto-discovery and loopback Nektar vault helpers.
+
+Reads Obsidian's local `obsidian.json` registry (read-only) to discover existing
+Obsidian vaults without requiring the user to type folder paths or install any
+Obsidian plugin, and talks strictly over `127.0.0.1` / `localhost` to the local
+Nektar memory engine (`/v1/vaults`, `/v1/vaults/attach`, `/v1/vaults/refresh-rules`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sys
+from typing import Any, Optional
+from urllib.request import Request, urlopen
+
+try:
+    from .receipt_guard import discover_loopback_memory_daemon
+except ImportError:
+    from receipt_guard import discover_loopback_memory_daemon  # type: ignore[no-redef]
+
+
+def candidate_obsidian_registry_paths() -> list[Path]:
+    """Return standard per-OS locations of Obsidian's `obsidian.json` vault registry."""
+    out: list[Path] = []
+    explicit = str(os.environ.get("NEKTAR_OBSIDIAN_JSON") or "").strip()
+    if explicit:
+        out.append(Path(explicit).expanduser())
+
+    appdata = str(os.environ.get("APPDATA") or "").strip()
+    if appdata:
+        out.append(Path(appdata) / "obsidian" / "obsidian.json")
+
+    home = Path.home()
+    if sys.platform == "darwin":
+        out.append(home / "Library" / "Application Support" / "obsidian" / "obsidian.json")
+    else:
+        xdg = str(os.environ.get("XDG_CONFIG_HOME") or "").strip()
+        if xdg:
+            out.append(Path(xdg).expanduser() / "obsidian" / "obsidian.json")
+        out.append(home / ".config" / "obsidian" / "obsidian.json")
+        out.append(home / ".var" / "app" / "md.obsidian.Obsidian" / "config" / "obsidian" / "obsidian.json")
+        out.append(home / "Library" / "Application Support" / "obsidian" / "obsidian.json")
+    return out
+
+
+def discover_obsidian_vaults(registry_path: Optional[Path] = None) -> list[dict[str, Any]]:
+    """Read `obsidian.json` and return existing vault folders sorted by open-first, most-recent."""
+    paths = [registry_path] if registry_path is not None else candidate_obsidian_registry_paths()
+    seen_dirs: set[str] = set()
+    vaults: list[dict[str, Any]] = []
+
+    for reg in paths:
+        if reg is None or not reg.is_file():
+            continue
+        try:
+            doc = json.loads(reg.read_text(encoding="utf-8", errors="replace"))
+        except Exception:  # noqa: BLE001
+            continue
+        raw_vaults = doc.get("vaults") if isinstance(doc, dict) else None
+        if not isinstance(raw_vaults, dict):
+            continue
+        for vid, meta in raw_vaults.items():
+            if not isinstance(meta, dict):
+                continue
+            raw_p = str(meta.get("path") or "").strip()
+            if not raw_p:
+                continue
+            p = Path(raw_p).expanduser()
+            if not p.is_dir():
+                continue
+            norm_key = str(p.resolve()).lower() if os.name == "nt" else str(p.resolve())
+            if norm_key in seen_dirs:
+                continue
+            seen_dirs.add(norm_key)
+            ts_raw = meta.get("ts")
+            ts_val = int(ts_raw) if isinstance(ts_raw, (int, float)) else 0
+            vaults.append({
+                "id": str(vid),
+                "name": p.name or str(vid),
+                "path": str(p),
+                "open": bool(meta.get("open")),
+                "ts": ts_val,
+            })
+
+    vaults.sort(key=lambda v: (0 if v["open"] else 1, -int(v["ts"]), str(v["name"]).lower()))
+    return vaults
+
+
+def _parse_dict(raw: bytes) -> Optional[dict[str, Any]]:
+    try:
+        obj = json.loads(raw.decode("utf-8", errors="replace"))
+        return obj if isinstance(obj, dict) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def call_memory_json(
+    method: str,
+    path: str,
+    cfg: dict[str, Any],
+    payload: Optional[dict[str, Any]] = None,
+    timeout_s: float = 5.0,
+) -> Optional[dict[str, Any]]:
+    """Loopback-only HTTP helper for the local Nektar Memory daemon."""
+    mem_url, mem_tok = discover_loopback_memory_daemon(cfg)
+    if not mem_url:
+        return None
+    headers = {"Accept": "application/json"}
+    if mem_tok:
+        headers["Authorization"] = f"Bearer {mem_tok}"
+    body_bytes: Optional[bytes] = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body_bytes = json.dumps(payload).encode("utf-8")
+    req = Request(f"{mem_url}{path}", data=body_bytes, headers=headers, method=method)
+    try:
+        with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — validated loopback URL
+            return _parse_dict(resp.read(256 * 1024))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def list_attached_vaults(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    res = call_memory_json("GET", "/v1/vaults", cfg, timeout_s=2.5)
+    if not res or not isinstance(res.get("vaults"), list):
+        return []
+    return [v for v in res["vaults"] if isinstance(v, dict)]
+
+
+def attach_obsidian_vault(vault_path: str, cfg: dict[str, Any], space: str = "") -> dict[str, Any]:
+    clean = str(Path(vault_path.strip().strip("'\"`")).expanduser())
+    body: dict[str, Any] = {"path": clean}
+    if space.strip():
+        body["space"] = space.strip()
+    res = call_memory_json("POST", "/v1/vaults/attach", cfg, payload=body, timeout_s=15.0)
+    if not res:
+        return {"ok": False, "error": "Local Nektar memory engine did not respond on loopback."}
+    return res
+
+
+def refresh_vault_rule_mirrors(cfg: dict[str, Any]) -> bool:
+    """Best-effort refresh of `<vault>/_nektar/ACTIVE_RULES.md` after Judge rule/fact commits."""
+    res = call_memory_json("POST", "/v1/vaults/refresh-rules", cfg, payload={}, timeout_s=1.5)
+    return bool(res and res.get("ok"))

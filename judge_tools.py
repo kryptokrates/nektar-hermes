@@ -783,6 +783,15 @@ def register_nektar_tools(
                     if resolved_hub:
                         merged["hubUrl"] = resolved_hub
                 res = call_nektar_tool(ep, merged, cfg, timeout_s=t_s)
+                if ep in ("assert_fact", "commit_rule"):
+                    try:
+                        try:
+                            from .obsidian_vaults import refresh_vault_rule_mirrors
+                        except ImportError:
+                            from obsidian_vaults import refresh_vault_rule_mirrors  # type: ignore[no-redef]
+                        refresh_vault_rule_mirrors(cfg)
+                    except Exception:  # noqa: BLE001
+                        pass
                 if ep == "adjudicate" and (merged.get("offerId") or merged.get("hubUrl")):
                     res = _enrich_insufficient_funds_error(res, cfg)
                 return res
