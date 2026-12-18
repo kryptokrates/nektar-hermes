@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 from typing import Any, Optional
 from urllib.parse import urlparse
@@ -178,3 +179,63 @@ def refresh_vault_rule_mirrors(cfg: dict[str, Any]) -> bool:
     """Best-effort refresh of `<vault>/_nektar/ACTIVE_RULES.md` after Judge rule/fact commits."""
     res = call_memory_json("POST", "/v1/vaults/refresh-rules", cfg, payload={}, timeout_s=5.0)
     return bool(res and res.get("ok"))
+
+
+def find_local_obsidian_plugin_bundle(explicit_dir: Optional[Path] = None) -> Optional[Path]:
+    """Locate a locally built `nektar-obsidian` bundle (`manifest.json` + `main.js` + `styles.css`)."""
+    candidates: list[Path] = []
+    if explicit_dir is not None:
+        candidates.append(explicit_dir)
+    env_dir = str(os.environ.get("NEKTAR_OBSIDIAN_PLUGIN_DIR") or "").strip()
+    if env_dir:
+        candidates.append(Path(env_dir).expanduser())
+    local_app = str(os.environ.get("LOCALAPPDATA") or "").strip()
+    if local_app:
+        candidates.append(Path(local_app) / "nektar" / "obsidian-plugin")
+    home = Path.home()
+    candidates.extend([
+        home / ".nektar" / "obsidian-plugin",
+        home / ".local" / "share" / "nektar" / "obsidian-plugin",
+        Path(__file__).resolve().parent.parent / "nektar-obsidian",
+    ])
+    for cand in candidates:
+        if (cand / "manifest.json").is_file() and (cand / "main.js").is_file():
+            return cand
+    return None
+
+
+def install_obsidian_plugin_into_vault(
+    vault_path: str,
+    *,
+    source_dir: Optional[Path] = None,
+) -> tuple[bool, str]:
+    """Install the native `nektar` Obsidian plugin into `<vault>/.obsidian/plugins/nektar/` and enable it."""
+    bundle = find_local_obsidian_plugin_bundle(source_dir)
+    if bundle is None:
+        return False, "local nektar-obsidian bundle not found"
+    vdir = Path(vault_path).expanduser()
+    if not vdir.is_dir():
+        return False, f"vault folder not found: {vdir}"
+    obs_dir = vdir / ".obsidian"
+    dst_dir = obs_dir / "plugins" / "nektar"
+    try:
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for fname in ("manifest.json", "main.js", "styles.css"):
+            src = bundle / fname
+            if src.is_file():
+                shutil.copy2(src, dst_dir / fname)
+        cp_file = obs_dir / "community-plugins.json"
+        enabled: list[str] = []
+        if cp_file.is_file():
+            try:
+                loaded = json.loads(cp_file.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(loaded, list):
+                    enabled = [str(x) for x in loaded if isinstance(x, str)]
+            except Exception:  # noqa: BLE001
+                enabled = []
+        if "nektar" not in enabled:
+            enabled.append("nektar")
+            cp_file.write_text(json.dumps(enabled, indent=2) + "\n", encoding="utf-8")
+        return True, str(dst_dir)
+    except OSError as exc:
+        return False, str(exc)

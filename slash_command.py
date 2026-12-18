@@ -51,6 +51,7 @@ try:
     from .obsidian_vaults import (
         attach_obsidian_vault,
         discover_obsidian_vaults,
+        install_obsidian_plugin_into_vault,
         list_attached_vaults,
     )
 except ImportError:
@@ -67,6 +68,7 @@ except ImportError:
         from obsidian_vaults import (  # type: ignore[no-redef]
             attach_obsidian_vault,
             discover_obsidian_vaults,
+            install_obsidian_plugin_into_vault,
             list_attached_vaults,
         )
     except ImportError:
@@ -83,6 +85,7 @@ except ImportError:
         verify_receipt_token = _rg.verify_receipt_token
         attach_obsidian_vault = _ov.attach_obsidian_vault
         discover_obsidian_vaults = _ov.discover_obsidian_vaults
+        install_obsidian_plugin_into_vault = _ov.install_obsidian_plugin_into_vault
         list_attached_vaults = _ov.list_attached_vaults
 
 _VALID_SHARD_RE = re.compile(r"^[A-Za-z0-9._/-]{1,80}$")
@@ -91,7 +94,7 @@ _SYNC_TOKEN_PREFIX = "nektarsync1."
 
 _MENU_CHOICES: list[dict[str, str]] = [
     {"value": "status", "label": "Status & Overview", "description": "Nektar engine, Memory Brain, Obsidian vaults & wallet"},
-    {"value": "connect", "label": "Connect Obsidian & Memory", "description": "Auto-discover Obsidian vaults (0 plugins) & link Memory MCP"},
+    {"value": "connect", "label": "Connect Obsidian & Memory", "description": "Auto-discover Obsidian vaults, install native Nektar plugin & link Memory"},
     {"value": "list", "label": "My spaces & rulebooks", "description": "List Memory Spaces, attached vaults & rulebooks"},
     {"value": "sync", "label": "Multi-device sync", "description": "Sync across laptops (0 sats, E2E encrypted)"},
     {"value": "hubs", "label": "Find public experts", "description": "Optional paid expert rulebooks on Nektar Hubs"},
@@ -673,9 +676,16 @@ def _maybe_attach_or_suggest_obsidian_vault(cfg: dict[str, Any], rest: str = "",
     detail = res.get("result") if isinstance(res.get("result"), dict) else {}
     vinfo = detail.get("vault") if isinstance(detail.get("vault"), dict) else {}
     mirror = str(detail.get("rulesMirror") or "_nektar/ACTIVE_RULES.md")
+    vpath = str(vinfo.get("path") or selected_path)
+    installed_plugin, _ = install_obsidian_plugin_into_vault(vpath)
+    plugin_line = (
+        "\n  - Native **Nektar Obsidian plugin** installed & enabled (in-RAM `[!LOCKED]` reveal/edit + inline verified proof badges & sidebar — reload Obsidian once)."
+        if installed_plugin
+        else ""
+    )
     return (
-        f"- **Obsidian Vault Connected (0 plugins):** `{vinfo.get('path') or selected_path}` → Space `{vinfo.get('space') or 'default'}`\n"
-        f"  - Live 2-way Markdown & `[!LOCK]` encryption active; read-only active rules view written to `{mirror}`."
+        f"- **Obsidian Vault Connected:** `{vpath}` → Space `{vinfo.get('space') or 'default'}`\n"
+        f"  - Live 2-way Markdown & `[!LOCK]` encryption active; read-only active rules view written to `{mirror}`.{plugin_line}"
     )
 
 

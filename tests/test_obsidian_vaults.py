@@ -84,8 +84,29 @@ class ObsidianVaultDiscoveryTests(unittest.TestCase):
 
             self.assertEqual(len(fake_ctx.prompts), 1)
             self.assertEqual(attached_calls, [str(vault_dir)])
-            self.assertIn("Obsidian Vault Connected (0 plugins)", out)
+            self.assertIn("Obsidian Vault Connected:", out)
             self.assertIn("ACTIVE_RULES.md", out)
+
+    def test_install_obsidian_plugin_into_vault_preserves_existing_plugins(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            (bundle / "manifest.json").write_text('{"id":"nektar","version":"0.1.0"}', encoding="utf-8")
+            (bundle / "main.js").write_text("module.exports = {};", encoding="utf-8")
+            (bundle / "styles.css").write_text(".nektar-lock-card{}", encoding="utf-8")
+
+            vault = root / "MyVault"
+            (vault / ".obsidian").mkdir(parents=True)
+            (vault / ".obsidian" / "community-plugins.json").write_text('["dataview"]', encoding="utf-8")
+
+            ok, dst = ov.install_obsidian_plugin_into_vault(str(vault), source_dir=bundle)
+            self.assertTrue(ok, dst)
+            self.assertTrue((vault / ".obsidian" / "plugins" / "nektar" / "main.js").is_file())
+            self.assertTrue((vault / ".obsidian" / "plugins" / "nektar" / "manifest.json").is_file())
+            self.assertTrue((vault / ".obsidian" / "plugins" / "nektar" / "styles.css").is_file())
+            enabled = json.loads((vault / ".obsidian" / "community-plugins.json").read_text(encoding="utf-8"))
+            self.assertEqual(enabled, ["dataview", "nektar"])
 
     def test_assert_fact_and_commit_rule_refresh_vault_rule_mirrors(self) -> None:
         class FakeCtx:
