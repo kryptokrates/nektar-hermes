@@ -8,30 +8,51 @@ Nektar memory engine (`/v1/vaults`, `/v1/vaults/attach`, `/v1/vaults/refresh-rul
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 from pathlib import Path
 import sys
 from typing import Any, Optional
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-try:
-    from .receipt_guard import discover_loopback_memory_daemon
-except ImportError:
-    try:
-        from receipt_guard import discover_loopback_memory_daemon  # type: ignore[no-redef]
-    except ImportError:
-        _rg_mod = sys.modules.get("nektar_hermes_receipt_guard")
-        if _rg_mod is None:
-            _rg_spec = importlib.util.spec_from_file_location(
-                "nektar_hermes_receipt_guard", Path(__file__).resolve().parent / "receipt_guard.py"
-            )
-            assert _rg_spec and _rg_spec.loader
-            _rg_mod = importlib.util.module_from_spec(_rg_spec)
-            sys.modules[_rg_spec.name] = _rg_mod
-            _rg_spec.loader.exec_module(_rg_mod)
-        discover_loopback_memory_daemon = _rg_mod.discover_loopback_memory_daemon  # type: ignore[assignment]
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _discover_loopback_memory_daemon(cfg: dict[str, Any]) -> tuple[str, str]:
+    """Self-contained loopback discovery for the local Nektar Memory daemon (:18422/:18432)."""
+    raw_url = str(
+        (cfg or {}).get("memory_server_url")
+        or os.environ.get("NEKTAR_MEMORY_URL")
+        or "http://127.0.0.1:18422"
+    ).strip().rstrip("/")
+    parsed = urlparse(raw_url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or host not in _LOOPBACK_HOSTS:
+        return "", ""
+
+    token = str(
+        (cfg or {}).get("memory_token")
+        or os.environ.get("NEKTAR_MEMORY_TOKEN")
+        or os.environ.get("MCP_NEKTAR_MEMORY_API_KEY")
+        or ""
+    ).strip()
+    if not token:
+        home = Path.home()
+        net_sub = "test" if parsed.port == 18432 else "main"
+        for cand in (
+            home / ".nektar-memory" / net_sub / "http-token",
+            home / ".nektar-memory" / "main" / "http-token",
+        ):
+            if cand.is_file():
+                try:
+                    t = cand.read_text(encoding="utf-8").strip()
+                    if t:
+                        token = t
+                        break
+                except OSError:
+                    pass
+    return raw_url, token
 
 
 def candidate_obsidian_registry_paths() -> list[Path]:
@@ -117,7 +138,7 @@ def call_memory_json(
     timeout_s: float = 5.0,
 ) -> Optional[dict[str, Any]]:
     """Loopback-only HTTP helper for the local Nektar Memory daemon."""
-    mem_url, mem_tok = discover_loopback_memory_daemon(cfg)
+    mem_url, mem_tok = _discover_loopback_memory_daemon(cfg)
     if not mem_url:
         return None
     headers = {"Accept": "application/json"}
@@ -155,5 +176,5 @@ def attach_obsidian_vault(vault_path: str, cfg: dict[str, Any], space: str = "")
 
 def refresh_vault_rule_mirrors(cfg: dict[str, Any]) -> bool:
     """Best-effort refresh of `<vault>/_nektar/ACTIVE_RULES.md` after Judge rule/fact commits."""
-    res = call_memory_json("POST", "/v1/vaults/refresh-rules", cfg, payload={}, timeout_s=1.5)
+    res = call_memory_json("POST", "/v1/vaults/refresh-rules", cfg, payload={}, timeout_s=5.0)
     return bool(res and res.get("ok"))
