@@ -116,17 +116,33 @@ EXEMPT_READONLY_TOOLS = frozenset({
     "mcp__nektar__ilang",
     "mcp__nektar__recall",
     "mcp__nektar__groundedanswer",
+    "mcp__nektar_memory__recall",
+    "mcp__nektar_memory__groundedanswer",
+    "mcp__nektar_memory__verify",
+    "mcp__nektar_memory__ilang",
     "tool_describe",
 })
 
 EXEMPT_READONLY_LEDGER_ACTIONS = frozenset({
     "",
+    "list",
     "state",
     "schema",
     "transitions",
     "discover_offers",
     "offer_manifest",
     "get_domains",
+})
+
+EXEMPT_READONLY_MEMORY_ACTIONS = frozenset({
+    "list",
+    "log",
+    "branches",
+    "read",
+    "diff",
+    "tags",
+    "status",
+    "judge_status",
 })
 
 _REAL_SUBPROCESS_RUN = subprocess.run
@@ -149,6 +165,9 @@ def _is_exempt_readonly_tool(tool_name: str, tool_args: dict[str, Any]) -> bool:
     if low in ("nektar_ledger", "mcp__nektar__ledger", "ledger"):
         act = str(tool_args.get("action") or "").strip().lower()
         return act in EXEMPT_READONLY_LEDGER_ACTIONS
+    if low in ("mcp__nektar_memory__memory", "nektar-memory_memory"):
+        act = str(tool_args.get("action") or "").strip().lower()
+        return act in EXEMPT_READONLY_MEMORY_ACTIONS
     return False
 
 

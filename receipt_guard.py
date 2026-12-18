@@ -25,7 +25,7 @@ import re
 import subprocess
 from typing import Any, Callable, NamedTuple, Optional
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlparse
 from urllib.request import Request, urlopen
 
 try:
@@ -84,7 +84,13 @@ RECEIPT_INTEGRITY_PROMPT = (
     "`prohibitionQueryAtom` (e.g. `forbid_spend(\"casino\")`) alongside `queryAtom` so forbidden cases "
     "return a formal `DENIED` proof instead of `UNPROVABLE`. Batch >=2 checks in ONE call via `queries: [...]`.\n"
     "5. COMPACT VERDICTS: Present results in a short plain-language table "
-    "(`Case | Verdict | Receipt & Link`) plus a 1-line reason per case."
+    "(`Case | Verdict | Receipt & Link`) plus a 1-line reason per case.\n"
+    "6. CLEAR ROUTING (NOTES VS RULES): When Nektar Memory tools are connected (`remember`, `recall`, "
+    "`memory`, `groundedAnswer`), use them for everyday notes, plans, drafts, branches, diffs, merges, "
+    "tags, version history, and forgetting/shredding notes. Use Nektar Rulebook tools (`nektar_assert_fact`, "
+    "`nektar_commit_rule`, `nektar_adjudicate`, `nektar_ledger`) for formal yes/no rules, hard bans, "
+    "PROVEN/DENIED checks, and public Hub experts. Verify ANY `nektarr1.*` receipt (from either notes or "
+    "rulebooks) through the single `nektar_verify` tool."
 )
 
 
@@ -160,6 +166,66 @@ def verify_receipt_via_cli(
     return ReceiptVerifyResult(token=token, ok=False, verdict="red", reason=err_msg, source="cli")
 
 
+def discover_loopback_memory_daemon(cfg: dict[str, Any]) -> tuple[str, str]:
+    """Return `(base_url, bearer_token)` for the local loopback `nektar-memory` companion, or ("", "")."""
+    explicit = str(cfg.get("memory_server_url") or os.environ.get("NEKTAR_MEMORY_URL") or "").strip().rstrip("/")
+    judge_url = str(cfg.get("server_url") or os.environ.get("NEKTAR_SERVER_URL") or "").strip()
+    is_test = ":18430" in judge_url or ":18432" in explicit
+    url = explicit or ("http://127.0.0.1:18432" if is_test else "http://127.0.0.1:18422")
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme not in ("http", "https") or host not in ("127.0.0.1", "localhost", "::1"):
+            return "", ""
+    except Exception:  # noqa: BLE001
+        return "", ""
+    token = str(os.environ.get("NEKTAR_MEMORY_TOKEN") or "").strip()
+    if not token:
+        home = Path.home()
+        sub = "test" if is_test else "main"
+        for tok_file in (home / ".nektar-memory" / sub / "http-token", home / ".nektar-memory" / "main" / "http-token"):
+            try:
+                if tok_file.is_file():
+                    token = tok_file.read_text(encoding="utf-8").strip()
+                    if token:
+                        break
+            except OSError:
+                continue
+    return url, token
+
+
+def _verify_receipt_via_memory_companion(
+    tok: str,
+    cfg: dict[str, Any],
+    timeout: float,
+) -> Optional[ReceiptVerifyResult]:
+    mem_url, mem_token = discover_loopback_memory_daemon(cfg)
+    if not mem_url:
+        return None
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "X-Nektar-No-Companion-Forward": "1",
+    }
+    if mem_token:
+        headers["Authorization"] = f"Bearer {mem_token}"
+    req = Request(
+        f"{mem_url}/v1/verify",
+        data=json.dumps({"token": tok}).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urlopen(req, timeout=min(timeout, 2.5)) as resp:  # noqa: S310 — validated loopback URL
+            body = resp.read(256 * 1024).decode("utf-8", errors="replace")
+            res = _parse_verify_json(tok, body, "memory-http")
+            if res.ok:
+                return res
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def verify_receipt_token(
     token: str,
     cfg: dict[str, Any],
@@ -175,8 +241,16 @@ def verify_receipt_token(
         bearer_token = ""
     timeout = min(float(cfg.get("timeout_s") or 5.0), 5.0)
 
-    # Preferred authenticated loopback path: POST /v1/tools/verify verifies all local tiers (L0/L25/L80)
-    # and cached paid Buyer receipts using the standard local daemon authToken.
+    def _with_companion_fallback(primary: ReceiptVerifyResult) -> ReceiptVerifyResult:
+        if primary.ok:
+            return primary
+        comp = _verify_receipt_via_memory_companion(tok, cfg, timeout)
+        if comp is not None and comp.ok:
+            return comp
+        return primary
+
+    # Preferred authenticated loopback path: POST /v1/tools/verify verifies all local tiers (L0/L25/L80),
+    # cached paid Buyer receipts, and connected nektar-memory companion receipts.
     if bearer_token:
         post_url = f"{base_url}/v1/tools/verify"
         post_body = json.dumps({"action": "token", "token": tok}).encode("utf-8")
@@ -193,7 +267,7 @@ def verify_receipt_token(
         try:
             with urlopen(post_req, timeout=timeout) as resp:  # noqa: S310 — validated loopback URL
                 body = resp.read(256 * 1024).decode("utf-8", errors="replace")
-                return _parse_verify_json(tok, body, "http")
+                return _with_companion_fallback(_parse_verify_json(tok, body, "http"))
         except HTTPError as exc:
             if exc.code not in (404, 405, 501):
                 try:
@@ -201,9 +275,9 @@ def verify_receipt_token(
                 except Exception:  # noqa: BLE001
                     body = ""
                 if body.strip().startswith("{"):
-                    return _parse_verify_json(tok, body, "http")
+                    return _with_companion_fallback(_parse_verify_json(tok, body, "http"))
         except (URLError, TimeoutError, OSError):
-            return verify_receipt_via_cli(tok, cfg, env_fn=env_fn)
+            return _with_companion_fallback(verify_receipt_via_cli(tok, cfg, env_fn=env_fn))
         except Exception:  # noqa: BLE001
             pass
 
@@ -215,20 +289,24 @@ def verify_receipt_token(
     try:
         with urlopen(req, timeout=timeout) as resp:  # noqa: S310 — operator-configured Nektar verifier endpoint
             body = resp.read(256 * 1024).decode("utf-8", errors="replace")
-            return _parse_verify_json(tok, body, "http")
+            return _with_companion_fallback(_parse_verify_json(tok, body, "http"))
     except HTTPError as exc:
         try:
             body = exc.read(64 * 1024).decode("utf-8", errors="replace")
         except Exception:  # noqa: BLE001
             body = ""
         if body.strip().startswith("{"):
-            return _parse_verify_json(tok, body, "http")
-        return ReceiptVerifyResult(token=tok, ok=False, verdict="red", reason=f"HTTP {exc.code} from verifier", source="http")
+            return _with_companion_fallback(_parse_verify_json(tok, body, "http"))
+        return _with_companion_fallback(
+            ReceiptVerifyResult(token=tok, ok=False, verdict="red", reason=f"HTTP {exc.code} from verifier", source="http")
+        )
     except (URLError, TimeoutError, OSError):
-        # Daemon unreachable over HTTP: fall back to offline/local CLI verifier (still fail-closed).
-        return verify_receipt_via_cli(tok, cfg, env_fn=env_fn)
+        # Daemon unreachable over HTTP: try nektar-memory companion and local CLI verifier (still fail-closed).
+        return _with_companion_fallback(verify_receipt_via_cli(tok, cfg, env_fn=env_fn))
     except Exception as exc:  # noqa: BLE001
-        return ReceiptVerifyResult(token=tok, ok=False, verdict="red", reason=f"verifier error ({exc})", source="http")
+        return _with_companion_fallback(
+            ReceiptVerifyResult(token=tok, ok=False, verdict="red", reason=f"verifier error ({exc})", source="http")
+        )
 
 
 def has_candidate_receipts_or_links(text: str) -> bool:

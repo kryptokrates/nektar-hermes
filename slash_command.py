@@ -16,10 +16,13 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+from pathlib import Path
 import re
 import zlib
 from typing import Any, Callable, Optional
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 try:
     from .judge_tools import (
@@ -30,7 +33,7 @@ try:
         find_local_nektar_binary,
         install_command_for_os,
     )
-    from .receipt_guard import verify_receipt_token
+    from .receipt_guard import discover_loopback_memory_daemon, verify_receipt_token
 except ImportError:
     from judge_tools import (  # type: ignore[no-redef]
         call_nektar_get,
@@ -40,7 +43,7 @@ except ImportError:
         find_local_nektar_binary,
         install_command_for_os,
     )
-    from receipt_guard import verify_receipt_token  # type: ignore[no-redef]
+    from receipt_guard import discover_loopback_memory_daemon, verify_receipt_token  # type: ignore[no-redef]
 
 _VALID_SHARD_RE = re.compile(r"^[A-Za-z0-9._/-]{1,80}$")
 _TOKEN_PREFIX = "nektarr1."
@@ -89,8 +92,9 @@ def _format_help() -> str:
     return (
         "**Nektar (`/nektar`) — Instant local commands (0 LLM tokens):**\n"
         "- `/nektar` — Open interactive menu\n"
-        "- `/nektar status` — Daemon health, network, wallet & local dashboard URL\n"
-        "- `/nektar list` *(alias: `bücher`)* — List your saved local rulebooks\n"
+        "- `/nektar status` — Daemon health (Judge + Memory companion), network, wallet & local dashboard URL\n"
+        "- `/nektar list` *(alias: `bücher`)* — List your saved local rulebooks & connected Memory Spaces\n"
+        "- `/nektar connect` — Connect Hermes MCP to your local `nektar-memory` companion (with zero duplicate `verify` tool)\n"
         "- `/nektar sync` — Multi-device real-time sync (`sync pair`, `sync join <code...>`, `sync now`, `sync revoke <device>`)\n"
         "- `/nektar hubs` *(alias: `experten`)* — Discover public expert rulebooks on Nektar Hubs\n"
         "- `/nektar show <name>` *(alias: `regeln`)* — Inspect public rules & inputs of a rulebook (Tier ≤ 25)\n"
@@ -126,6 +130,7 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
 
     status = _parse_json_dict(call_nektar_get("/v1/status", cfg, timeout_s=5.0)) or {}
     lawbooks = _parse_json_dict(call_nektar_get("/v1/lawbooks", cfg, timeout_s=5.0)) or {}
+    companion = _parse_json_dict(call_nektar_get("/v1/companion/status", cfg, timeout_s=3.0)) or {}
     shards = [
         str(s) for s in (lawbooks.get("shards") or [])
         if isinstance(s, str) and not s.startswith("__")
@@ -142,10 +147,18 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
 
     lines = [
         f"**Nektar Status** (`{base_url}`)",
-        f"- **Daemon:** Online (`v{version}`)",
+        f"- **Robot Judge:** Online (`v{version}`)",
         f"- **Network:** {net_label}" + (f" (block height {height})" if isinstance(height, int) and height > 0 else ""),
         f"- **Local rulebooks:** {len(shards)} *(run `/nektar list` to view)*",
     ]
+    if companion.get("connected"):
+        comp_ver = str(companion.get("version") or "0.1.0")
+        comp_url = str(companion.get("baseUrl") or "http://127.0.0.1:18422")
+        judge_link = companion.get("judge") if isinstance(companion.get("judge"), dict) else {}
+        bridge_note = " · Judge bridge OK" if judge_link.get("connected") else ""
+        lines.append(f"- **Memory Companion:** Connected (`v{comp_ver}` · `{comp_url}`{bridge_note})")
+    else:
+        lines.append("- **Memory Companion:** Offline *(optional — start `nektar-memory` and run `/nektar connect`)*")
     if isinstance(bal, int):
         bal_str = f"{bal:,} sats"
         if isinstance(confirmed, int) and confirmed != bal:
@@ -165,21 +178,53 @@ def _cmd_list(cfg: dict[str, Any]) -> str:
         return _offline_notice(base_url, str((data or {}).get("error") or ""))
 
     user_shards = sorted(str(s) for s in data["shards"] if isinstance(s, str) and not s.startswith("__"))
+    sections: list[str] = []
     if not user_shards:
-        return (
+        sections.append(
             "**Local Nektar Rulebooks (0)**\n"
             "No rulebooks saved yet. Just describe a rule in normal chat and I'll save it for you."
         )
+    else:
+        max_show = 40
+        shown = user_shards[:max_show]
+        items = ", ".join(f"`{name}`" for name in shown)
+        extra = f"\n… and {len(user_shards) - max_show} more." if len(user_shards) > max_show else ""
+        sections.append(
+            f"**Local Nektar Rulebooks ({len(user_shards)}):**\n"
+            f"{items}{extra}\n"
+            "Inspect public rules of any rulebook with `/nektar show <name>`."
+        )
 
-    max_show = 40
-    shown = user_shards[:max_show]
-    items = ", ".join(f"`{name}`" for name in shown)
-    extra = f"\n… and {len(user_shards) - max_show} more." if len(user_shards) > max_show else ""
-    return (
-        f"**Local Nektar Rulebooks ({len(user_shards)}):**\n"
-        f"{items}{extra}\n\n"
-        "Inspect public rules of any rulebook with `/nektar show <name>`."
-    )
+    comp_spaces = _parse_json_dict(call_nektar_get("/v1/companion/memory/spaces", cfg, timeout_s=3.0))
+    if not comp_spaces or not isinstance(comp_spaces.get("spaces"), list):
+        comp_spaces = _call_memory_get("/v1/spaces", cfg, timeout_s=2.5)
+    if comp_spaces and isinstance(comp_spaces.get("spaces"), list):
+        space_names = sorted(
+            str(sp.get("repo") or sp.get("name") or "")
+            for sp in comp_spaces["spaces"]
+            if isinstance(sp, dict) and str(sp.get("repo") or sp.get("name") or "").strip()
+        )
+        if space_names:
+            shown_sp = space_names[:30]
+            sp_items = ", ".join(f"`{name}`" for name in shown_sp)
+            sp_extra = f"\n… and {len(space_names) - 30} more." if len(space_names) > 30 else ""
+            sections.append(f"**Connected Memory Spaces ({len(space_names)}):**\n{sp_items}{sp_extra}")
+    return "\n\n".join(sections)
+
+
+def _call_memory_get(path: str, cfg: dict[str, Any], timeout_s: float = 2.5) -> Optional[dict[str, Any]]:
+    mem_url, mem_tok = discover_loopback_memory_daemon(cfg)
+    if not mem_url:
+        return None
+    headers = {"Accept": "application/json"}
+    if mem_tok:
+        headers["Authorization"] = f"Bearer {mem_tok}"
+    req = Request(f"{mem_url}{path}", headers=headers, method="GET")
+    try:
+        with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — validated loopback URL
+            return _parse_json_dict(resp.read(256 * 1024).decode("utf-8", errors="replace"))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _cmd_hubs(cfg: dict[str, Any]) -> str:
@@ -356,14 +401,21 @@ def _cmd_doctor(cfg: dict[str, Any]) -> str:
 
     status = _parse_json_dict(call_nektar_get("/v1/status", cfg, timeout_s=5.0)) or {}
     sync_raw = _parse_json_dict(call_nektar_get("/v1/sync/status", cfg, timeout_s=5.0)) or {}
+    companion = _parse_json_dict(call_nektar_get("/v1/companion/status", cfg, timeout_s=3.0)) or {}
     sync_st = sync_raw.get("status") if isinstance(sync_raw.get("status"), dict) else {}
     bal = status.get("balanceSats")
     fund_addr = str(status.get("fundAddress") or "").strip()
 
     lines = [
         f"**Nektar Doctor** (`{base_url}`)",
-        f"- **Daemon:** OK (`v{health.get('version', '0.1.0')}` · {health.get('network', 'main')})",
+        f"- **Robot Judge:** OK (`v{health.get('version', '0.1.0')}` · {health.get('network', 'main')})",
     ]
+    if companion.get("connected"):
+        lines.append(
+            f"- **Memory Companion:** OK (`v{companion.get('version', '0.1.0')}` · `{companion.get('baseUrl', 'http://127.0.0.1:18422')}`)"
+        )
+    else:
+        lines.append("- **Memory Companion:** Offline *(optional — start `nektar-memory` then run `/nektar connect`)*")
     if isinstance(bal, int):
         if bal > 0:
             lines.append(f"- **Wallet:** OK ({bal:,} sats ready for paid Hub experts & direct anchors)")
@@ -383,6 +435,116 @@ def _cmd_doctor(cfg: dict[str, Any]) -> str:
         lines.append("- **Multi-Device Sync:** Not paired *(optional — run `/nektar sync pair` to link a 2nd laptop)*")
     lines.append(f"- **Local Console:** {base_url}")
     return "\n".join(lines)
+
+
+def _hermes_home_dir() -> Path:
+    raw = str(os.environ.get("HERMES_HOME") or "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    local_app = str(os.environ.get("LOCALAPPDATA") or "").strip()
+    if local_app:
+        cand = Path(local_app) / "hermes"
+        if cand.is_dir():
+            return cand
+    return Path.home() / ".hermes"
+
+
+def _upsert_env_key(env_path: Path, key: str, value: str) -> None:
+    lines: list[str] = []
+    if env_path.is_file():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    prefix = f"{key}="
+    replaced = False
+    out: list[str] = []
+    for line in lines:
+        if line.startswith(prefix):
+            out.append(f"{prefix}{value}")
+            replaced = True
+        else:
+            out.append(line)
+    if not replaced:
+        out.append(f"{prefix}{value}")
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def _cmd_connect(cfg: dict[str, Any]) -> str:
+    """Connect Hermes MCP cleanly to the local loopback nektar-memory companion (excluding duplicate verify)."""
+    mem_url, mem_token = discover_loopback_memory_daemon(cfg)
+    if not mem_url:
+        return "Refusing non-loopback `memory_server_url`. Nektar only connects to local `127.0.0.1` / `localhost`."
+    companion = _parse_json_dict(call_nektar_get("/v1/companion/status", cfg, timeout_s=3.0)) or {}
+    if not companion.get("connected"):
+        return (
+            f"Local `nektar-memory` companion was not detected at `{mem_url}`.\n"
+            "Start `nektar-memory` first (`nektar-memory up`), then run `/nektar connect` again."
+        )
+    if not mem_token:
+        return (
+            f"Found `nektar-memory` at `{mem_url}`, but could not read its local bearer token "
+            "(`~/.nektar-memory/main/http-token`)."
+        )
+    home_dir = _hermes_home_dir()
+    env_key = "MCP_NEKTAR_MEMORY_API_KEY"
+    _upsert_env_key(home_dir / ".env", env_key, mem_token)
+    cfg_path = home_dir / "config.yaml"
+    entry = {
+        "url": f"{mem_url}/mcp",
+        "headers": {"Authorization": f"Bearer ${{{env_key}}}"},
+        "tools": {"exclude": ["verify"]},
+    }
+    saved = False
+    try:
+        from ruamel.yaml import YAML  # type: ignore[import-untyped]
+
+        ry = YAML()
+        ry.preserve_quotes = True
+        raw_cfg = ry.load(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+        if not isinstance(raw_cfg, dict):
+            raw_cfg = {}
+        servers = raw_cfg.get("mcp_servers")
+        if not isinstance(servers, dict):
+            servers = {}
+        servers["nektar-memory"] = entry
+        raw_cfg["mcp_servers"] = servers
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        with cfg_path.open("w", encoding="utf-8") as fh:
+            ry.dump(raw_cfg, fh)
+        saved = True
+    except Exception:  # noqa: BLE001
+        pass
+    if not saved:
+        try:
+            import yaml  # type: ignore[import-untyped]
+
+            raw_cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+            if not isinstance(raw_cfg, dict):
+                raw_cfg = {}
+            servers = raw_cfg.get("mcp_servers")
+            if not isinstance(servers, dict):
+                servers = {}
+            servers["nektar-memory"] = entry
+            raw_cfg["mcp_servers"] = servers
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_text(yaml.safe_dump(raw_cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
+            saved = True
+        except Exception:  # noqa: BLE001
+            saved = False
+    if not saved:
+        return (
+            f"Detected `nektar-memory` at `{mem_url}`.\n"
+            "To register it in Hermes MCP with zero duplicate `verify` tool, run `hermes mcp add nektar-memory "
+            f"--url {mem_url}/mcp --auth header` and exclude `verify`."
+        )
+    try:
+        (home_dir / "cache" / "mcp_schema_cache.json").unlink(missing_ok=True)
+    except OSError:
+        pass
+    return (
+        f"**Connected Hermes to `nektar-memory` (`{mem_url}/mcp`)!**\n"
+        "- Exposed Git-versioned Memory tools: `remember`, `recall`, `groundedAnswer`, `memory`, `ilang`\n"
+        "- Excluded duplicate `verify` so Hermes uses one unified `nektar_verify` tool for both Rulebooks and Memory Spaces."
+    )
 
 
 def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
@@ -592,6 +754,8 @@ def handle_nektar_command(
         return _cmd_share(rest, cfg)
     if cmd in ("start", "up", "boot"):
         return _cmd_start(cfg)
+    if cmd in ("connect", "link-memory", "verbinden"):
+        return _cmd_connect(cfg)
     if cmd in ("doctor", "diagnose", "checkup"):
         return _cmd_doctor(cfg)
     if cmd in ("examples", "example", "beispiele"):

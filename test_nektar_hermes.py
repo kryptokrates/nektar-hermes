@@ -189,6 +189,94 @@ class TestNektarHermesPlugin(unittest.TestCase):
         self.assertNotIn("register_memory_provider", init_src)
         self.assertNotIn("MemoryProvider", init_src)
 
+    def test_memory_mcp_readonly_exemptions_and_mutating_gating(self) -> None:
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__recall", {"query": "budget"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__groundedAnswer", {"claims": []}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "diff"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "read"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "branches"}))
+        # Mutating / spend actions stay gated!
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__remember", {"text": "note"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "anchor"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "forget"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "merge"}))
+
+    def test_receipt_guard_falls_back_to_memory_companion_and_blocks_forgeries(self) -> None:
+        import receipt_guard as rg
+
+        class _FakeResp:
+            def __init__(self, payload: dict) -> None:
+                self._raw = json.dumps(payload).encode("utf-8")
+
+            def read(self, _n: int = -1) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+        def fake_urlopen(req, timeout=5.0):
+            url = req.full_url
+            if ":18420" in url:
+                return _FakeResp({"ok": False, "verdict": "red", "reason": "receipt not found"})
+            if ":18422/v1/verify" in url:
+                body = json.loads(req.data.decode("utf-8"))
+                self.assertEqual(req.headers.get("X-nektar-no-companion-forward"), "1")
+                if body["token"] == "nektarr1.VALID_MEM_RECEIPT_1234":
+                    return _FakeResp({"ok": True, "verdict": "amber", "reason": "verified in nektar-memory"})
+                return _FakeResp({"ok": False, "verdict": "red", "reason": "receipt not found"})
+            raise AssertionError(f"unexpected url: {url}")
+
+        cfg = {"server_url": "http://127.0.0.1:18420", "memory_server_url": "http://127.0.0.1:18422"}
+        with (
+            mock.patch.object(rg, "discover_loopback_daemon", return_value=("http://127.0.0.1:18420", "tok-judge")),
+            mock.patch.object(rg, "discover_loopback_memory_daemon", return_value=("http://127.0.0.1:18422", "tok-mem")),
+            mock.patch.object(rg, "urlopen", side_effect=fake_urlopen),
+        ):
+            ok_res = rg.verify_receipt_token("nektarr1.VALID_MEM_RECEIPT_1234", cfg)
+            self.assertTrue(ok_res.ok)
+            self.assertEqual(ok_res.verdict, "amber")
+            self.assertEqual(ok_res.source, "memory-http")
+
+            bad_res = rg.verify_receipt_token("nektarr1.FORGED_TOKEN_999999", cfg)
+            self.assertFalse(bad_res.ok)
+            self.assertEqual(bad_res.verdict, "red")
+
+    def test_slash_status_and_list_surface_connected_memory_companion(self) -> None:
+        import slash_command as sc
+
+        def fake_get(path: str, _cfg: dict, timeout_s: float = 5.0) -> str:
+            if path == "/healthz":
+                return json.dumps({"ok": True, "version": "0.7.0", "network": "main"})
+            if path == "/v1/status":
+                return json.dumps({"height": 900000, "balanceSats": 5000})
+            if path == "/v1/lawbooks":
+                return json.dumps({"ok": True, "shards": ["finance"]})
+            if path == "/v1/companion/status":
+                return json.dumps({
+                    "connected": True,
+                    "version": "0.1.0",
+                    "baseUrl": "http://127.0.0.1:18422",
+                    "judge": {"connected": True},
+                })
+            if path == "/v1/companion/memory/spaces":
+                return json.dumps({"spaces": [{"repo": "trip-notes"}, {"repo": "personal"}]})
+            return "{}"
+
+        with (
+            mock.patch.object(sc, "discover_loopback_daemon", return_value=("http://127.0.0.1:18420", "tok")),
+            mock.patch.object(sc, "call_nektar_get", side_effect=fake_get),
+        ):
+            st_out = sc._cmd_status({})
+            self.assertIn("Memory Companion", st_out)
+            self.assertIn("Judge bridge OK", st_out)
+            ls_out = sc._cmd_list({})
+            self.assertIn("`finance`", ls_out)
+            self.assertIn("Connected Memory Spaces (2)", ls_out)
+            self.assertIn("`trip-notes`", ls_out)
+
 
 if __name__ == "__main__":
     unittest.main()
