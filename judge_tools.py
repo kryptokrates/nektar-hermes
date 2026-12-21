@@ -258,7 +258,10 @@ def ensure_local_daemon_running(
         return False, f"nektar binary not installed — install with `{install_command_for_os()}`"
 
     # Minimal environment: strictly exclude LLM API keys / provider secrets.
-    safe_keys = ("PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT", "TEMP", "TMP", "NEKTAR_NETWORK", "NEKTAR_WALLET", "NEKTAR_DATA_DIR")
+    safe_keys = (
+        "PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT",
+        "TEMP", "TMP", "NEKTAR_NETWORK", "NEKTAR_WALLET", "NEKTAR_DATA_DIR", "NEKTAR_ALLOWED_ORIGINS",
+    )
     child_env = {k: v for k, v in os.environ.items() if k in safe_keys}
     cmd = [exe, "up", "--no-open"]
     try:

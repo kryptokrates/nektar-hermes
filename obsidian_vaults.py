@@ -3,7 +3,7 @@
 Reads Obsidian's local `obsidian.json` registry (read-only) to discover existing
 Obsidian vaults without requiring the user to type folder paths or install any
 Obsidian plugin, and talks strictly over `127.0.0.1` / `localhost` to the local
-Nektar memory engine (`/v1/vaults`, `/v1/vaults/attach`, `/v1/vaults/refresh-rules`).
+Nektar memory engine (`/v1/spaces`, `/v1/ingest`, `/v1/materialize`).
 """
 
 from __future__ import annotations
@@ -157,28 +157,96 @@ def call_memory_json(
         return None
 
 
-def list_attached_vaults(cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    res = call_memory_json("GET", "/v1/vaults", cfg, timeout_s=2.5)
-    if not res or not isinstance(res.get("vaults"), list):
-        return []
-    return [v for v in res["vaults"] if isinstance(v, dict)]
+def _derive_space_slug(vault_path: str) -> str:
+    base = Path(vault_path).name.strip().lower()
+    cleaned = "".join(ch if (ch.isalnum() or ch in "._-") else "-" for ch in base).strip("-")
+    return cleaned or "personal"
+
+
+def list_attached_vaults(cfg: dict[str, Any], registry_path: Optional[Path] = None) -> list[dict[str, Any]]:
+    """Return discovered local vaults carrying `.nektar-materialize.json` backed by active `/v1/spaces`."""
+    spaces_resp = call_memory_json("GET", "/v1/spaces", cfg, timeout_s=2.5)
+    active_spaces: set[str] = set()
+    if spaces_resp and isinstance(spaces_resp.get("spaces"), list):
+        for item in spaces_resp["spaces"]:
+            if isinstance(item, dict) and item.get("repo"):
+                active_spaces.add(str(item["repo"]).strip().lower())
+    out: list[dict[str, Any]] = []
+    for v in discover_obsidian_vaults(registry_path=registry_path):
+        vdir = Path(v["path"])
+        manifest = vdir / ".nektar-materialize.json"
+        if not manifest.is_file():
+            continue
+        try:
+            doc = json.loads(manifest.read_text(encoding="utf-8", errors="replace"))
+        except Exception:  # noqa: BLE001
+            continue
+        sp = str((doc or {}).get("space") or "").strip()
+        if not sp:
+            continue
+        if active_spaces and sp.lower() not in active_spaces:
+            continue
+        out.append({"path": str(vdir), "space": sp})
+    return out
 
 
 def attach_obsidian_vault(vault_path: str, cfg: dict[str, Any], space: str = "") -> dict[str, Any]:
+    """Ingest `vault_path` into Nektar fragments and materialize safe `[!LOCKED]` + `_nektar/ACTIVE_RULES.md`."""
     clean = str(Path(vault_path.strip().strip("'\"`")).expanduser())
-    body: dict[str, Any] = {"path": clean}
-    if space.strip():
-        body["space"] = space.strip()
-    res = call_memory_json("POST", "/v1/vaults/attach", cfg, payload=body, timeout_s=15.0)
-    if not res:
-        return {"ok": False, "error": "Local Nektar memory engine did not respond on loopback."}
-    return res
+    target_space = space.strip() or _derive_space_slug(clean)
+    ing = call_memory_json(
+        "POST",
+        "/v1/ingest",
+        cfg,
+        payload={"source": clean, "repo": target_space},
+        timeout_s=30.0,
+    )
+    if not ing or ing.get("ok") is False:
+        err_msg = str((ing or {}).get("error") or "Local Nektar memory engine did not respond on loopback.")
+        return {"ok": False, "error": err_msg}
+    resolved_space = str(ing.get("repo") or target_space)
+    siphoned = int(ing.get("siphonedLocks") or 0)
+    call_memory_json(
+        "POST",
+        "/v1/materialize",
+        cfg,
+        payload={
+            "space": resolved_space,
+            "outPath": clean,
+            "format": "obsidian",
+            "force": siphoned > 0,
+        },
+        timeout_s=20.0,
+    )
+    mirror_rel = "_nektar/ACTIVE_RULES.md"
+    return {
+        "ok": True,
+        "result": {
+            "vault": {"path": clean, "space": resolved_space},
+            "rulesMirror": mirror_rel,
+            "ingestedFiles": int(ing.get("committedFiles") or 0),
+            "siphonedLocks": siphoned,
+        },
+    }
 
 
-def refresh_vault_rule_mirrors(cfg: dict[str, Any]) -> bool:
-    """Best-effort refresh of `<vault>/_nektar/ACTIVE_RULES.md` after Judge rule/fact commits."""
-    res = call_memory_json("POST", "/v1/vaults/refresh-rules", cfg, payload={}, timeout_s=5.0)
-    return bool(res and res.get("ok"))
+def refresh_vault_rule_mirrors(cfg: dict[str, Any], registry_path: Optional[Path] = None) -> bool:
+    """Best-effort refresh of `<vault>/_nektar/ACTIVE_RULES.md` via `POST /v1/materialize`."""
+    vaults = list_attached_vaults(cfg, registry_path=registry_path)
+    if not vaults:
+        return False
+    refreshed = False
+    for v in vaults:
+        res = call_memory_json(
+            "POST",
+            "/v1/materialize",
+            cfg,
+            payload={"space": v["space"], "outPath": v["path"], "format": "obsidian"},
+            timeout_s=8.0,
+        )
+        if res and res.get("ok") is not False:
+            refreshed = True
+    return refreshed
 
 
 def find_local_obsidian_plugin_bundle(explicit_dir: Optional[Path] = None) -> Optional[Path]:

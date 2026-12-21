@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -136,6 +138,104 @@ class ObsidianVaultDiscoveryTests(unittest.TestCase):
             adj_fn({"shard": "finanzen", "queryAtom": 'allow("yes")'})  # type: ignore[operator]
 
             self.assertEqual(refresh_mock.call_count, 3)
+
+    def test_attach_list_and_refresh_use_v102_spaces_ingest_materialize_routes(self) -> None:
+        recorded_calls: list[tuple[str, str, dict]] = []
+
+        class MemoryContractHandler(BaseHTTPRequestHandler):
+            def log_message(self, _fmt: str, *_args: object) -> None:
+                return
+
+            def do_GET(self) -> None:
+                if self.path.startswith("/v1/vaults"):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                if self.path == "/v1/spaces":
+                    recorded_calls.append(("GET", self.path, {}))
+                    body = json.dumps({"spaces": [{"repo": "myvault", "state": "active"}]}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self) -> None:
+                if self.path.startswith("/v1/vaults"):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                raw_len = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(raw_len).decode("utf-8") or "{}")
+                recorded_calls.append(("POST", self.path, payload))
+                if self.path == "/v1/ingest":
+                    resp = {"ok": True, "repo": payload.get("repo", "myvault"), "siphonedLocks": 1}
+                elif self.path == "/v1/materialize":
+                    out_dir = Path(str(payload["outPath"]))
+                    (out_dir / "_nektar").mkdir(parents=True, exist_ok=True)
+                    (out_dir / "_nektar" / "ACTIVE_RULES.md").write_text("# Active Rules\n", encoding="utf-8")
+                    sp = str(payload.get("space") or "myvault")
+                    (out_dir / ".nektar-materialize.json").write_text(
+                        json.dumps({"space": sp, "format": "obsidian"}), encoding="utf-8"
+                    )
+                    resp = {
+                        "ok": True,
+                        "space": sp,
+                        "rulesMirror": str(out_dir / "_nektar" / "ACTIVE_RULES.md"),
+                    }
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                body = json.dumps(resp).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), MemoryContractHandler)
+        port = srv.server_address[1]
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                vault_dir = Path(tmp) / "MyVault"
+                vault_dir.mkdir(parents=True)
+                reg = Path(tmp) / "obsidian.json"
+                reg.write_text(
+                    json.dumps({"vaults": {"v1": {"path": str(vault_dir), "open": True, "ts": 100}}}),
+                    encoding="utf-8",
+                )
+                with (
+                    mock.patch.object(
+                        ov, "_discover_loopback_memory_daemon", return_value=(f"http://127.0.0.1:{port}", "test-tok")
+                    ),
+                    mock.patch.object(ov, "candidate_obsidian_registry_paths", return_value=[reg]),
+                ):
+                    attach_res = ov.attach_obsidian_vault(str(vault_dir), {})
+                    self.assertTrue(attach_res.get("ok"), attach_res)
+                    self.assertTrue((vault_dir / "_nektar" / "ACTIVE_RULES.md").is_file())
+
+                    spaces = ov.list_attached_vaults({})
+                    self.assertEqual(len(spaces), 1)
+                    self.assertEqual(spaces[0]["space"], "myvault")
+
+                    refreshed = ov.refresh_vault_rule_mirrors({})
+                    self.assertTrue(refreshed)
+
+            paths = [p for (_m, p, _b) in recorded_calls]
+            self.assertEqual(
+                paths,
+                ["/v1/ingest", "/v1/materialize", "/v1/spaces", "/v1/spaces", "/v1/materialize"],
+            )
+            mat_body = recorded_calls[1][2]
+            self.assertEqual(mat_body.get("format"), "obsidian")
+            self.assertTrue(mat_body.get("force"))
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":
