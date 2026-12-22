@@ -199,7 +199,6 @@ EXEMPT_READONLY_HYGIENE_ACTIONS = frozenset({
 })
 
 EXEMPT_READONLY_HANDOFF_ACTIONS = frozenset({
-    "pr_verify",
     "boot_packet",
     "paste_packet",
 })
