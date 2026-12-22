@@ -4,10 +4,10 @@ name: nektar
 title: Nektar
 repo: https://github.com/kryptokrates/nektar-hermes
 sha: "<REPLACE_WITH_40_CHAR_COMMIT_SHA>"
-version: "0.8.0"
+version: "1.3.0-rc.1"
 description: >-
   Shared Agent Brain & deterministic Immune System receipts for Hermes — powered by your local Nektar engine
-  (v0.8.0). Write clear rules for budgets, safety limits, or private facts; before an
+  (v1.3.0-rc.1). Write clear rules for budgets, safety limits, or private facts; before an
   action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with a receipt anyone
   can check offline, never an AI guess. If the model ever invents a fake receipt or broken
   verification link, the outbound guard catches and strips it before you see it. Type `/nektar` for
