@@ -58,6 +58,8 @@ class SchemaPrefetchTests(unittest.TestCase):
         self.assertIsNotNone(block)
         assert block is not None
         self.assertIn('[NEKTAR PREFETCHED SCHEMA (shard="berset-generikum", maxTier=25', block)
+        self.assertIn("nektar_adjudicate", block)
+        self.assertNotIn("mcp__nektar__adjudicate", block)
         self.assertIn("input_alter/2", block)
         self.assertIn("verboten/2", block)
         self.assertNotIn("secret_rule", block)

@@ -548,28 +548,34 @@ def call_nektar_tool(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = Request(url, data=payload, headers=headers, method="POST")
-    try:
-        with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — strictly validated loopback URL
-            return resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
-    except HTTPError as exc:
+    for attempt in range(2):
         try:
-            body = exc.read(256 * 1024).decode("utf-8", errors="replace")
-        except Exception:  # noqa: BLE001
-            body = ""
-        if body.strip().startswith("{"):
-            return body
-        return json.dumps({
-            "ok": False,
-            "error": f"Local Nektar daemon returned HTTP {exc.code}: {body.strip() or exc.reason}",
-        })
-    except (URLError, TimeoutError, OSError) as exc:
-        return json.dumps({
-            "ok": False,
-            "error": (
-                f"Local Nektar daemon unreachable at {base_url} ({exc}). "
-                "Install Nektar from https://github.com/kryptokrates/nektar/releases and start it with `nektar serve`."
-            ),
-        })
+            with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — strictly validated loopback URL
+                return resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
+        except HTTPError as exc:
+            try:
+                body = exc.read(256 * 1024).decode("utf-8", errors="replace")
+            except Exception:  # noqa: BLE001
+                body = ""
+            if body.strip().startswith("{"):
+                return body
+            return json.dumps({
+                "ok": False,
+                "error": f"Local Nektar daemon returned HTTP {exc.code}: {body.strip() or exc.reason}",
+            })
+        except (URLError, TimeoutError, OSError) as exc:
+            if attempt == 0:
+                started, _ = ensure_local_daemon_running(cfg, base_url)
+                if started:
+                    base_url, token = discover_loopback_daemon(cfg)
+                    url = f"{base_url}/v1/tools/{endpoint_tool}"
+                    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+                    if token:
+                        headers["Authorization"] = f"Bearer {token}"
+                    req = Request(url, data=payload, headers=headers, method="POST")
+                    continue
+            return _offline_error_json(base_url, exc, cfg)
+    return json.dumps({"ok": False, "error": f"Local Nektar daemon unreachable at {base_url}."})
 
 
 TOOL_SPECS: list[dict[str, Any]] = [

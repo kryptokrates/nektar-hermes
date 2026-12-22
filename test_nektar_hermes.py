@@ -179,6 +179,26 @@ class TestNektarHermesPlugin(unittest.TestCase):
                 v_disarmed = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "echo 1"})
                 self.assertIsNone(v_disarmed)
 
+    def test_gate_disarmed_flag_prevents_auto_relatch_even_with_existing_cred(self) -> None:
+        with tempfile.TemporaryDirectory() as off_home:
+            cred = Path(off_home) / "hermes.cred.json"
+            cred.write_text('{"version":1}', encoding="utf-8")
+            cfg_path = Path(off_home) / "nektar.json"
+            cfg_path.write_text(
+                json.dumps({
+                    "nektar_bin": str(self.fake_bin),
+                    "credential": str(cred),
+                    "gate_armed": False,
+                    "gate_disarmed": True,
+                }),
+                encoding="utf-8",
+            )
+            env_clean = {k: v for k, v in os.environ.items() if k not in ("NEKTAR_CREDENTIAL", "NEKTAR_GATE_ARMED", "NEKTAR_GATE_STRICT")}
+            env_clean["HERMES_HOME"] = off_home
+            with mock.patch.dict(os.environ, env_clean, clear=True):
+                self.assertIsNone(MOD.on_pre_tool_call(tool_name="terminal", args={"command": "echo hi"}))
+                self.assertFalse(json.loads(cfg_path.read_text(encoding="utf-8")).get("gate_armed"))
+
     def test_plugin_yaml_declares_kind_standalone_without_memory_provider_hijack(self) -> None:
         """Keep `nektar` a pure standalone plugin so `hermes plugins install nektar --enable`
         adds it directly to `plugins.enabled` without hijacking the user's `memory.provider` slot."""

@@ -1,4 +1,4 @@
-"""Nektar v0.1.0 (experimental) Robot Judge native tools, Mainnet approval gate & outbound receipt verifier for Hermes Agent.
+"""Nektar v1.1.3 Robot Judge native tools, pre-tool Safety Shield & outbound receipt verifier for Hermes Agent.
 
 Thin plug adapter — zero policy logic lives here. Every tool invocation is gated synchronously by the
 local pure-Go `nektar gate -client hermes` binary using the agent's self-custodied out-of-workspace
@@ -119,7 +119,7 @@ except ImportError:
 log = logging.getLogger("nektar-hermes")
 _UNARMED_WARNED = False
 
-# Read-only verification & offline reference tools exempt from recursive gating to avoid deadlocks.
+# Read-only verification, offline reference, and harmless Hermes UI/meta tools exempt from recursive gating.
 EXEMPT_READONLY_TOOLS = frozenset({
     "verify",
     "ilang",
@@ -135,6 +135,14 @@ EXEMPT_READONLY_TOOLS = frozenset({
     "mcp__nektar_memory__verify",
     "mcp__nektar_memory__ilang",
     "tool_describe",
+    "tool_search",
+    "todo_list",
+    "clarify",
+    "skills_list",
+    "skill_view",
+    "session_search",
+    "kanban_show",
+    "kanban_list",
 })
 
 EXEMPT_READONLY_LEDGER_ACTIONS = frozenset({
@@ -335,9 +343,11 @@ def _load_config() -> dict[str, Any]:
         mode = "strict"
     server_url = os.environ.get("NEKTAR_SERVER_URL") or str(cfg.get("server_url") or "").strip()
     ledger = os.environ.get("NEKTAR_LEDGER") or str(cfg.get("ledger") or "").strip()
-    timeout_s = float(os.environ.get("NEKTAR_GATE_TIMEOUT_S") or cfg.get("timeout_s") or 10.0)
+    timeout_s = float(os.environ.get("NEKTAR_GATE_TIMEOUT_S") or cfg.get("timeout_s") or 18.0)
     raw_armed = cfg.get("gate_armed", False)
     gate_armed = raw_armed if isinstance(raw_armed, bool) else str(raw_armed).strip().lower() in ("1", "true", "yes")
+    raw_disarmed = cfg.get("gate_disarmed", False)
+    gate_disarmed = raw_disarmed if isinstance(raw_disarmed, bool) else str(raw_disarmed).strip().lower() in ("1", "true", "yes")
     raw_guard = cfg.get("receipt_guard_enabled", True)
     receipt_guard_enabled = raw_guard if isinstance(raw_guard, bool) else str(raw_guard).strip().lower() not in ("0", "false", "no")
     if os.environ.get("NEKTAR_RECEIPT_GUARD", "").strip().lower() in ("0", "false", "no"):
@@ -362,6 +372,7 @@ def _load_config() -> dict[str, Any]:
         "ledger": ledger,
         "timeout_s": max(2.0, min(timeout_s, 60.0)),
         "gate_armed": gate_armed,
+        "gate_disarmed": gate_disarmed,
         "receipt_guard_enabled": receipt_guard_enabled,
         "hold_stream_for_receipts": hold_stream_for_receipts,
         "gate_stream_enabled": gate_stream_enabled,
@@ -389,6 +400,7 @@ def _persist_gate_armed(cfg: dict[str, Any]) -> None:
         if data.get("gate_armed") is True:
             return
         data["gate_armed"] = True
+        data.pop("gate_disarmed", None)
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         cfg_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     except Exception:  # noqa: BLE001
@@ -396,16 +408,18 @@ def _persist_gate_armed(cfg: dict[str, Any]) -> None:
 
 
 def _is_gate_armed(cfg: dict[str, Any]) -> bool:
-    """Return True once strict fail-closed gating has been armed.
+    """Return True once pre-tool gating has been armed (and not explicitly disarmed via `nektar protect --off`).
 
     A fresh plugin install with no credential and no explicit arming flag starts dormant so users
-    are never locked out of Hermes before installing `nektar` and issuing `hermes.cred.json`.
-    As soon as `hermes.cred.json` exists (or `gate_armed: true` / `NEKTAR_GATE_ARMED=1` /
-    `NEKTAR_CREDENTIAL` is set), the gate latches armed and fails closed permanently.
+    are never locked out of Hermes before installing `nektar` and running `nektar setup` / `nektar protect`.
+    As soon as `hermes.cred.json` exists (unless `gate_disarmed: true` was set by `nektar protect --off`),
+    the gate latches armed and fails closed if the credential is later tampered with or deleted.
     """
-    if cfg.get("gate_armed"):
-        return True
     if _env_truthy("NEKTAR_GATE_ARMED") or _env_truthy("NEKTAR_GATE_STRICT"):
+        return True
+    if cfg.get("gate_disarmed"):
+        return False
+    if cfg.get("gate_armed"):
         return True
     if os.environ.get("NEKTAR_CREDENTIAL", "").strip():
         return True
@@ -464,7 +478,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
                 })
                 directive: dict[str, Any] = {
                     "action": "approve",
-                    "message": f"Nektar (v0.1.0 experimental): {approval_msg}",
+                    "message": f"Nektar Safety Shield: {approval_msg}",
                 }
                 if approval_key:
                     directive["rule_key"] = approval_key
@@ -473,10 +487,8 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
             if not _UNARMED_WARNED:
                 _UNARMED_WARNED = True
                 log.warning(
-                    "nektar-hermes: gate installed but not yet armed (no credential at %s). "
-                    "Tools remain usable until you enroll Hermes (`nektar agent keygen` + `nektar agent grant`) "
-                    "or set NEKTAR_GATE_ARMED=1.",
-                    cfg["credential"],
+                    "nektar-hermes: Safety Shield is currently disarmed. "
+                    "Run `nektar protect` (or `/nektar protect on`) anytime to arm pre-tool protection.",
                 )
             _append_audit_line({
                 "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -497,8 +509,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
                 "action": "block",
                 "message": (
                     f"NEKTAR FAIL-CLOSED: armed gate credential missing at {cred_path!r}. "
-                    "Restore hermes.cred.json or re-issue with `nektar agent grant`, "
-                    "or disable the gate with `hermes plugins disable nektar`."
+                    "Run `nektar protect` to re-issue credentials cleanly, or `nektar protect --off` to disarm."
                 ),
             }
 
@@ -563,7 +574,8 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
 
         action = str(parsed.get("action") or "").lower()
         receipt = str(parsed.get("receipt") or "")
-        _append_audit_line({
+        msg = str(parsed.get("message") or "").strip()
+        audit_entry: dict[str, Any] = {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "tool": tool_name,
             "exit": proc_rc,
@@ -571,22 +583,24 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
             "receipt": receipt,
             "stream": used_stream,
             "cached": bool(parsed.get("cached", False)),
-        })
+        }
+        if not (proc_rc == 0 and action == "allow"):
+            if not msg:
+                msg = stderr_text or f"Blocked by Nektar Robot Judge (exit={proc_rc})"
+            audit_entry["reason"] = msg[:240]
+        _append_audit_line(audit_entry)
 
         if proc_rc == 0 and action == "allow":
             if approval_msg:
                 directive = {
                     "action": "approve",
-                    "message": f"Nektar (v0.1.0 experimental): {approval_msg}",
+                    "message": f"Nektar Safety Shield: {approval_msg}",
                 }
                 if approval_key:
                     directive["rule_key"] = approval_key
                 return directive
             return None
 
-        msg = str(parsed.get("message") or "").strip()
-        if not msg:
-            msg = stderr_text or f"Blocked by Nektar Robot Judge (exit={proc_rc})"
         return {"action": "block", "message": msg}
     except subprocess.TimeoutExpired:
         return {"action": "block", "message": "NEKTAR FAIL-CLOSED: Robot Judge gate timed out"}
@@ -665,7 +679,7 @@ def register(ctx: Any) -> None:
     if hasattr(ctx, "register_system_prompt_section"):
         ctx.register_system_prompt_section("nektar-receipt-integrity", RECEIPT_INTEGRITY_PROMPT)
     log.info(
-        "nektar-hermes v0.1.0 registered %d tools + /nektar=%s + pre_tool_call + pre_llm_call(prefetch=%s) + "
+        "nektar-hermes v1.1.3 registered %d tools + /nektar=%s + pre_tool_call + pre_llm_call(prefetch=%s) + "
         "transform_llm_output(hold_stream=%s) + nektar-receipt-integrity",
         tools_count,
         cmd_registered,

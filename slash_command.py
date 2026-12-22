@@ -1,4 +1,4 @@
-"""Native `/nektar` slash command for Hermes Agent (v0.1.0 experimental).
+"""Native `/nektar` slash command for Hermes Agent (v1.1.3).
 
 Registers a single top-level slash command (`/nektar`) across every Hermes surface
 (Desktop App, CLI, Ink TUI, Telegram, Discord, Slack) via `ctx.register_command(...)`.
@@ -14,14 +14,13 @@ Security & UX invariants:
 
 from __future__ import annotations
 
-import base64
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
-import zlib
 from typing import Any, Callable, Optional
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -51,7 +50,6 @@ try:
     from .obsidian_vaults import (
         attach_obsidian_vault,
         discover_obsidian_vaults,
-        install_obsidian_plugin_into_vault,
         list_attached_vaults,
     )
 except ImportError:
@@ -68,7 +66,6 @@ except ImportError:
         from obsidian_vaults import (  # type: ignore[no-redef]
             attach_obsidian_vault,
             discover_obsidian_vaults,
-            install_obsidian_plugin_into_vault,
             list_attached_vaults,
         )
     except ImportError:
@@ -85,7 +82,6 @@ except ImportError:
         verify_receipt_token = _rg.verify_receipt_token
         attach_obsidian_vault = _ov.attach_obsidian_vault
         discover_obsidian_vaults = _ov.discover_obsidian_vaults
-        install_obsidian_plugin_into_vault = _ov.install_obsidian_plugin_into_vault
         list_attached_vaults = _ov.list_attached_vaults
 
 _VALID_SHARD_RE = re.compile(r"^[A-Za-z0-9._/-]{1,80}$")
@@ -93,13 +89,15 @@ _TOKEN_PREFIX = "nektarr1."
 _SYNC_TOKEN_PREFIX = "nektarsync1."
 
 _MENU_CHOICES: list[dict[str, str]] = [
-    {"value": "status", "label": "Status & Overview", "description": "Nektar engine, Memory Brain, Obsidian vaults & wallet"},
-    {"value": "connect", "label": "Connect Obsidian & Memory", "description": "Auto-discover Obsidian vaults, install native Nektar plugin & link Memory"},
-    {"value": "list", "label": "My spaces & rulebooks", "description": "List Memory Spaces, attached vaults & rulebooks"},
+    {"value": "status", "label": "Status & Safety Shield", "description": "Nektar engine, Safety Shield, Memory Brain & wallet"},
+    {"value": "rules", "label": "Active Safety Rules", "description": "Inspect active pre-tool safety rules in plain English"},
+    {"value": "ask", "label": "Search Memory", "description": "Search verified agent fixes & notes (~10 ms, 0 LLM tokens)"},
+    {"value": "proof", "label": "1-Click Proof Card", "description": "Export a self-verifying offline .proof.html Proof Card"},
+    {"value": "handoff", "label": "Agent Handoff Packet", "description": "Build a compact secret-safe context packet to switch agents"},
+    {"value": "list", "label": "Rulebooks & Spaces", "description": "List local Rulebooks & connected Memory Spaces"},
     {"value": "sync", "label": "Multi-device sync", "description": "Sync across laptops (0 sats, E2E encrypted)"},
     {"value": "hubs", "label": "Find public experts", "description": "Optional paid expert rulebooks on Nektar Hubs"},
-    {"value": "examples", "label": "Everyday chat examples", "description": "Notes, [!LOCK] secrets, Git branches & hard rules"},
-    {"value": "help", "label": "All /nektar commands", "description": "Show subcommands including receipt verification & sync"},
+    {"value": "help", "label": "All /nektar commands", "description": "Show subcommands including protect, undo, verify & sync"},
 ]
 
 
@@ -136,19 +134,22 @@ def _format_help() -> str:
     return (
         "**Nektar (`/nektar`) — Instant local commands (0 LLM tokens):**\n"
         "- `/nektar` — Open interactive menu\n"
-        "- `/nektar status` — Daemon health (Judge + Memory companion), network, wallet & local dashboard URL\n"
+        "- `/nektar status` — Engine health (Judge + Memory), Safety Shield, network & wallet\n"
+        "- `/nektar rules` — Read active Safety Shield rules in plain English (`/nektar show <name>` for a specific rulebook)\n"
+        "- `/nektar protect [status|on|off|strict|freeze <dir>|unfreeze]` — Inspect or control pre-tool Safety Shield\n"
+        "- `/nektar ask <query>` — Search verified agent fixes & notes (~10 ms)\n"
+        "- `/nektar proof` — Export your latest self-verifying offline `.proof.html` Proof Card\n"
+        "- `/nektar handoff` — Generate a compact, secret-safe context packet to switch agents mid-task\n"
+        "- `/nektar undo` — Cancel a recent auto-saved memory inside the 5-minute pre-anchor window\n"
         "- `/nektar list` *(alias: `bücher`)* — List your saved local rulebooks & connected Memory Spaces\n"
-        "- `/nektar connect [vault-path]` — Start Nektar, link Memory MCP & auto-discover Obsidian vaults (0 Obsidian plugins needed)\n"
-        "- `/nektar vault [vault-path]` — Attach an Obsidian/Markdown folder (live 2-way sync + read-only `_nektar/ACTIVE_RULES.md` mirror)\n"
+        "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a receipt token offline\n"
+        "- `/nektar share [nektarr1...]` — Save an offline `.proof.html` Proof Card or standalone `.receipt.json` file\n"
+        "- `/nektar connect` — Link local `nektar-memory` MCP (`:18422`) with zero duplicate tools\n"
         "- `/nektar sync` — Multi-device real-time sync (`sync pair`, `sync join <code...>`, `sync now`, `sync revoke <device>`)\n"
         "- `/nektar hubs` *(alias: `experten`)* — Discover public expert rulebooks on Nektar Hubs\n"
-        "- `/nektar show <name>` *(alias: `regeln`)* — Inspect public rules & inputs of a rulebook (Tier ≤ 25)\n"
-        "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a receipt token\n"
-        "- `/nektar share <nektarr1...>` — Build a self-contained offline verification link (`nektar.run/verify#bundle=...`) anyone can check in their browser\n"
         "- `/nektar start` · `/nektar doctor` — Start the local daemon or run a full health check\n"
-        "- `/nektar examples` — Everyday chat prompts for adding/checking rules\n\n"
-        "To create rules, check actions with receipts, consult a paid expert, or publish a rulebook, "
-        "just ask directly in normal chat."
+        "- `/nektar examples` — Everyday chat prompts for notes, `[!LOCK]` secrets, and hard rules\n\n"
+        "To create rules, check actions with receipts, or save notes, just ask directly in normal chat."
     )
 
 
@@ -188,7 +189,12 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
     bal = status.get("balanceSats")
     confirmed = status.get("confirmedSats")
     fund_addr = str(status.get("fundAddress") or "").strip()
-    gate_mode = "armed (strict pre-tool gate)" if cfg.get("gate_armed") else "on-demand (approval gate for spend/chain actions)"
+    if cfg.get("gate_disarmed"):
+        gate_mode = "disarmed (run `/nektar protect on` to arm Safety Shield)"
+    elif cfg.get("gate_armed"):
+        gate_mode = f"armed ({cfg.get('mode', 'guardrail')} pre-tool gate · shard `{cfg.get('ledger') or 'safety'}`)"
+    else:
+        gate_mode = "on-demand (approval gate for spend/chain actions)"
 
     lines = [
         f"**Nektar Status** (`{base_url}`)",
@@ -385,7 +391,7 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
             f"- **Token:** `{res.token}`\n"
             f"- **Reason:** {res.reason}\n"
             f"- **Inspect locally:** http://127.0.0.1:18420/verify#{res.token}\n"
-            f"- **Share with someone else:** run `/nektar share {res.token}` for a self-contained browser link\n"
+            f"- **Share offline:** run `/nektar share {res.token}` to export a standalone `.receipt.json` file\n"
             "_Note: Proofs show a record was committed, unaltered, and derivable from the locked rulebook — not that external facts are objectively true._"
         )
     return (
@@ -395,14 +401,149 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
     )
 
 
-def _cmd_share(token_arg: str, cfg: dict[str, Any]) -> str:
+def _run_local_nektar_cli(
+    cli_args: list[str],
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+    *,
+    timeout_s: float = 15.0,
+) -> tuple[bool, str]:
+    exe = find_local_nektar_binary(cfg)
+    if not exe:
+        return False, f"Local `nektar` CLI binary not found. Install from `{install_command_for_os()}`."
+    env = env_fn() if callable(env_fn) else None
+    try:
+        proc = subprocess.run(
+            [exe, *cli_args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+            env=env,
+            check=False,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Failed to run `nektar {' '.join(cli_args)}`: {exc}"
+    out = (proc.stdout or "").strip()
+    err = (proc.stderr or "").strip()
+    combined = out if out else err
+    return proc.returncode == 0, combined or f"nektar exited with code {proc.returncode}"
+
+
+def _cmd_rules(
+    rest: str,
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> str:
+    target = (rest or "").strip()
+    if target and not target.startswith("-"):
+        return _cmd_show(target, cfg)
+    ok, out = _run_local_nektar_cli(["rules"], cfg, env_fn=env_fn, timeout_s=10.0)
+    if ok and out:
+        return f"```text\n{out}\n```"
+    shard = str(cfg.get("ledger") or "safety").strip() or "safety"
+    return _cmd_show(shard, cfg)
+
+
+def _cmd_protect(
+    rest: str,
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> str:
+    raw = (rest or "").strip()
+    parts = raw.split(None, 1) if raw else ["status"]
+    sub = parts[0].lower()
+    arg = parts[1].strip() if len(parts) > 1 else ""
+
+    if sub in ("status", "info"):
+        ok, out = _run_local_nektar_cli(["protect", "--status"], cfg, env_fn=env_fn, timeout_s=10.0)
+        return f"```text\n{out}\n```" if ok else out
+    if sub in ("on", "arm", "guardrail"):
+        ok, out = _run_local_nektar_cli(["protect"], cfg, env_fn=env_fn, timeout_s=20.0)
+        return f"```text\n{out}\n```" if ok else out
+    if sub == "strict":
+        ok, out = _run_local_nektar_cli(["protect", "--strict"], cfg, env_fn=env_fn, timeout_s=20.0)
+        return f"```text\n{out}\n```" if ok else out
+    if sub in ("off", "disarm", "disable"):
+        ok, out = _run_local_nektar_cli(["protect", "--off"], cfg, env_fn=env_fn, timeout_s=10.0)
+        return f"```text\n{out}\n```" if ok else out
+    if sub == "freeze":
+        if not arg:
+            return "Usage: `/nektar protect freeze <dir-or-glob>` (example: `/nektar protect freeze internal/pay`)"
+        ok, out = _run_local_nektar_cli(["protect", "--freeze", arg], cfg, env_fn=env_fn, timeout_s=20.0)
+        return f"```text\n{out}\n```" if ok else out
+    if sub == "unfreeze":
+        ok, out = _run_local_nektar_cli(["protect", "--unfreeze"], cfg, env_fn=env_fn, timeout_s=10.0)
+        return f"```text\n{out}\n```" if ok else out
+    if sub == "autopilot":
+        ok, out = _run_local_nektar_cli(["protect", "--autopilot"], cfg, env_fn=env_fn, timeout_s=20.0)
+        return f"```text\n{out}\n```" if ok else out
+    if sub in ("web-shield", "webshield"):
+        ok, out = _run_local_nektar_cli(["protect", "--web-shield"], cfg, env_fn=env_fn, timeout_s=20.0)
+        return f"```text\n{out}\n```" if ok else out
+    return "Usage: `/nektar protect [status | on | off | strict | autopilot | web-shield | freeze <dir> | unfreeze]`"
+
+
+def _cmd_ask_cli(
+    query: str,
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> str:
+    q = (query or "").strip()
+    if not q:
+        return "Usage: `/nektar ask <search query>` — searches verified local Nektar memories in ~10 ms (0 LLM tokens)."
+    ok, out = _run_local_nektar_cli(["ask", q], cfg, env_fn=env_fn, timeout_s=10.0)
+    return f"```text\n{out}\n```" if ok and out else out
+
+
+def _cmd_proof_cli(
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> str:
+    out_dir = Path.home() / ".nektar" / "proofs"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_file = out_dir / "latest.proof.html"
+    ok, out = _run_local_nektar_cli(["share", "-out", str(out_file)], cfg, env_fn=env_fn, timeout_s=15.0)
+    if ok:
+        return (
+            f"**Self-Verifying Offline Proof Card Ready:** `{out_file}`\n"
+            f"- Anyone can open `{out_file}` in a browser or run `nektar verify \"{out_file}\"` 100% offline.\n"
+            + (f"\n```text\n{out}\n```" if out else "")
+        )
+    return out
+
+
+def _cmd_handoff_cli(
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> str:
+    ok, out = _run_local_nektar_cli(["handoff"], cfg, env_fn=env_fn, timeout_s=12.0)
+    return out if out else ("No recent handoff context yet." if ok else "Could not build handoff packet.")
+
+
+def _cmd_undo_cli(
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> str:
+    ok, out = _run_local_nektar_cli(["undo"], cfg, env_fn=env_fn, timeout_s=10.0)
+    return f"```text\n{out}\n```" if ok and out else out
+
+
+def _cmd_share(
+    token_arg: str,
+    cfg: dict[str, Any],
+    env_fn: Optional[Callable[[], dict[str, str]]] = None,
+) -> str:
     tok = (token_arg or "").strip().strip("`'\"")
+    if not tok:
+        return _cmd_proof_cli(cfg, env_fn=env_fn)
     for marker in ("#nektarr1.", "?r=nektarr1.", "token=nektarr1.", "/v1/verify/nektarr1."):
         if marker in tok:
             tok = "nektarr1." + tok.split(marker, 1)[1]
             break
     if not tok.startswith(_TOKEN_PREFIX):
-        return "Usage: `/nektar share <nektarr1...>` — creates a zero-upload browser link anyone can verify offline."
+        return "Usage: `/nektar share` (for latest `.proof.html` Proof Card) or `/nektar share <nektarr1...>` (to export a standalone offline `.receipt.json` file)."
     base_url, _ = discover_loopback_daemon(cfg)
     if not base_url:
         return "Refusing non-loopback `server_url`. Nektar only talks to local `127.0.0.1` / `localhost`."
@@ -410,20 +551,18 @@ def _cmd_share(token_arg: str, cfg: dict[str, Any]) -> str:
     data = _parse_json_dict(raw)
     if not data or data.get("ok") is False or data.get("error"):
         return f"Could not export shareable proof for `{tok}`: {(data or {}).get('error') or 'receipt not found locally'}"
-    compact = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    comp = zlib.compressobj(level=9, wbits=-15)
-    deflated = comp.compress(compact) + comp.flush()
-    if len(deflated) > 16 * 1024:
-        return (
-            f"This proof bundle is too large for a URL link ({_fmt_bytes(len(deflated))} compressed).\n"
-            f"Export it as a `.receipt.json` file in your local console ({base_url}/verify#{tok}) and share the file directly."
-        )
-    b64 = base64.urlsafe_b64encode(deflated).decode("ascii").rstrip("=")
-    url = f"https://nektar.run/verify#bundle={b64}"
+    formatted = json.dumps(data, indent=2, ensure_ascii=False)
+    safe_slug = re.sub(r"[^A-Za-z0-9_-]", "", tok[len(_TOKEN_PREFIX):])[:20] or "receipt"
+    out_dir = Path.home() / ".nektar" / "shared"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{safe_slug}.receipt.json"
+    out_path.write_text(formatted + "\n", encoding="utf-8")
     return (
-        "**Shareable Offline Verification Link (zero server upload — verified 100% in recipient's browser):**\n"
-        f"{url}\n\n"
-        f"*(Public/redacted proof only — private Tier-80 secrets are never included; {_fmt_bytes(len(deflated))} compressed.)*"
+        "**Standalone Offline Proof Bundle Exported (zero server upload):**\n"
+        f"- **File:** `{out_path}` ({_fmt_bytes(len(formatted.encode('utf-8')))})\n"
+        f"- **Verify 100% offline:** `nektar verify \"{out_path}\"`\n"
+        f"- **Inspect locally:** `{base_url}/verify#{tok}`\n\n"
+        "*(Public/redacted proof only — private Tier-80 secrets are never included.)*"
     )
 
 
@@ -677,15 +816,9 @@ def _maybe_attach_or_suggest_obsidian_vault(cfg: dict[str, Any], rest: str = "",
     vinfo = detail.get("vault") if isinstance(detail.get("vault"), dict) else {}
     mirror = str(detail.get("rulesMirror") or "_nektar/ACTIVE_RULES.md")
     vpath = str(vinfo.get("path") or selected_path)
-    installed_plugin, _ = install_obsidian_plugin_into_vault(vpath)
-    plugin_line = (
-        "\n  - Native **Nektar Obsidian plugin** installed & enabled (in-RAM `[!LOCKED]` reveal/edit + inline verified proof badges & sidebar — reload Obsidian once)."
-        if installed_plugin
-        else ""
-    )
     return (
-        f"- **Obsidian Vault Connected:** `{vpath}` → Space `{vinfo.get('space') or 'default'}`\n"
-        f"  - Live 2-way Markdown & `[!LOCK]` encryption active; read-only active rules view written to `{mirror}`.{plugin_line}"
+        f"- **Obsidian Vault Connected (0 plugins needed):** `{vpath}` → Space `{vinfo.get('space') or 'default'}`\n"
+        f"  - Fragment-first Markdown & `[!LOCK]` encryption active; read-only active rules view written to `{mirror}`."
     )
 
 
@@ -888,12 +1021,24 @@ def handle_nektar_command(
         return _cmd_sync(rest, cfg)
     if cmd in ("hubs", "hub", "experts", "expert", "offers", "experten", "discover"):
         return _cmd_hubs(cfg)
-    if cmd in ("show", "inspect", "rules", "regeln", "schema"):
+    if cmd in ("rules", "regeln"):
+        return _cmd_rules(rest, cfg, env_fn=env_fn)
+    if cmd in ("protect", "shield", "schutz"):
+        return _cmd_protect(rest, cfg, env_fn=env_fn)
+    if cmd in ("ask", "search", "suche"):
+        return _cmd_ask_cli(rest, cfg, env_fn=env_fn)
+    if cmd in ("proof", "proof-card"):
+        return _cmd_proof_cli(cfg, env_fn=env_fn)
+    if cmd in ("handoff",):
+        return _cmd_handoff_cli(cfg, env_fn=env_fn)
+    if cmd in ("undo",):
+        return _cmd_undo_cli(cfg, env_fn=env_fn)
+    if cmd in ("show", "inspect", "schema"):
         return _cmd_show(rest, cfg)
     if cmd in ("verify", "check-receipt", "pruefen", "prüfen"):
         return _cmd_verify(rest, cfg, env_fn=env_fn)
     if cmd in ("share", "teilen", "link"):
-        return _cmd_share(rest, cfg)
+        return _cmd_share(rest, cfg, env_fn=env_fn)
     if cmd in ("start", "up", "boot"):
         return _cmd_start(cfg)
     if cmd in ("connect", "link-memory", "verbinden", "vault", "obsidian"):
@@ -906,7 +1051,7 @@ def handle_nektar_command(
         return _format_help()
 
     return (
-        f"`/nektar` runs instant read-only commands (`status`, `list`, `hubs`, `show <name>`, `verify <token>`).\n"
+        f"`/nektar` runs instant local commands (`status`, `rules`, `protect`, `ask <query>`, `proof`, `handoff`, `undo`, `list`, `verify <token>`).\n"
         f"To have Hermes create or check rules with Nektar, just send your request directly in normal chat without `/nektar`:\n"
         f"> {text}"
     )
@@ -933,8 +1078,8 @@ def register_nektar_command(
     reg(
         "nektar",
         _handler,
-        description="Nektar rules, multi-device sync, Hubs & receipt verifier (status | list | sync | hubs | show | verify)",
-        args_hint="[status|list|sync|hubs|show <name>|verify <nektarr1...>]",
+        description="Nektar Safety Shield, Memory, Proof Cards, Sync & Receipts (status | rules | protect | ask | proof | handoff | list | verify)",
+        args_hint="[status|rules|protect|ask <query>|proof|handoff|undo|list|sync|verify <nektarr1...>]",
         argument_mode="mixed",
     )
     return True

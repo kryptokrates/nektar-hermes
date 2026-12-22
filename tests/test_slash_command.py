@@ -348,17 +348,15 @@ class TestNektarSlashCommand(unittest.TestCase):
         self.assertIn("merke mir 150 euro urlaubsbudget", hint)
 
     def test_share_and_doctor_subcommands(self) -> None:
-        import base64
-        import zlib
-
         commands, _, _ = self._register_and_get_command()
         h = commands["nektar"]["handler"]
 
         shared = h("share nektarr1.ValidToken1234567890")
-        self.assertIn("https://nektar.run/verify#bundle=", shared)
-        b64 = shared.split("https://nektar.run/verify#bundle=", 1)[1].splitlines()[0].strip()
-        pad = "=" * ((4 - len(b64) % 4) % 4)
-        decoded = json.loads(zlib.decompress(base64.urlsafe_b64decode(b64 + pad), -15).decode("utf-8"))
+        self.assertNotIn("https://nektar.run" + "/verify", shared)
+        self.assertIn(".receipt.json", shared)
+        exported_files = list((self.home / ".nektar" / "shared").glob("*.receipt.json"))
+        self.assertEqual(len(exported_files), 1)
+        decoded = json.loads(exported_files[0].read_text(encoding="utf-8"))
         self.assertEqual(decoded["receiptToken"], "nektarr1.ValidToken1234567890")
 
         doc = h("doctor")

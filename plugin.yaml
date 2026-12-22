@@ -1,13 +1,13 @@
 name: nektar
-version: 0.1.0
+version: 1.1.3
 kind: standalone
 manifest_version: 2
-description: "Hard rules, checkable receipts, and bounded micropayments for your agent — powered by your local Nektar engine (experimental v0.1.0)."
+description: "Shared verified memory, pre-tool Safety Shield, and offline receipts for Hermes Agent — powered by your local Nektar engine."
 author: kryptokrates
 license: MIT
 homepage: https://nektar.run
 requires_hermes: ">=0.23.0"
-tags: [safety, rules, receipts, bitcoin, payments]
+tags: [safety, memory, rules, receipts, proof-card, bitcoin]
 provides_tools:
   - nektar_assert_fact
   - nektar_commit_rule

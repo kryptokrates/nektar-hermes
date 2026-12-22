@@ -220,6 +220,8 @@ class TestOutboundReceiptGuard(unittest.TestCase):
         self.assertTrue(hook_map["transform_llm_output"].get("hold_stream"))
         self.assertEqual(len(prompts), 1)
         self.assertEqual(prompts[0][0], "nektar-receipt-integrity")
+        # Hermes v1.0.5+ skips any plugin system prompt section exceeding max_chars=4000.
+        self.assertLessEqual(len(prompts[0][1]), 3800)
 
 
 if __name__ == "__main__":
