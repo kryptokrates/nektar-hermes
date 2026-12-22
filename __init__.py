@@ -1,4 +1,4 @@
-"""Nektar v1.1.3 Robot Judge native tools, pre-tool Safety Shield & outbound receipt verifier for Hermes Agent.
+"""Nektar v1.1.4 Shared Brain & Immune System native tools, pre-tool Safety Shield & outbound receipt verifier for Hermes Agent.
 
 Thin plug adapter — zero policy logic lives here. Every tool invocation is gated synchronously by the
 local pure-Go `nektar gate -client hermes` binary using the agent's self-custodied out-of-workspace
@@ -586,7 +586,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         }
         if not (proc_rc == 0 and action == "allow"):
             if not msg:
-                msg = stderr_text or f"Blocked by Nektar Robot Judge (exit={proc_rc})"
+                msg = stderr_text or f"Blocked by Nektar Immune System (exit={proc_rc})"
             audit_entry["reason"] = msg[:240]
         _append_audit_line(audit_entry)
 
@@ -603,7 +603,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
 
         return {"action": "block", "message": msg}
     except subprocess.TimeoutExpired:
-        return {"action": "block", "message": "NEKTAR FAIL-CLOSED: Robot Judge gate timed out"}
+        return {"action": "block", "message": "NEKTAR FAIL-CLOSED: Immune System gate timed out"}
     except BaseException as exc:  # noqa: BLE001 — MUST catch everything because Hermes fails open on exceptions
         return {"action": "block", "message": f"NEKTAR FAIL-CLOSED: unexpected gate error ({type(exc).__name__}: {exc})"}
 
@@ -679,7 +679,7 @@ def register(ctx: Any) -> None:
     if hasattr(ctx, "register_system_prompt_section"):
         ctx.register_system_prompt_section("nektar-receipt-integrity", RECEIPT_INTEGRITY_PROMPT)
     log.info(
-        "nektar-hermes v1.1.3 registered %d tools + /nektar=%s + pre_tool_call + pre_llm_call(prefetch=%s) + "
+        "nektar-hermes v1.1.4 registered %d tools + /nektar=%s + pre_tool_call + pre_llm_call(prefetch=%s) + "
         "transform_llm_output(hold_stream=%s) + nektar-receipt-integrity",
         tools_count,
         cmd_registered,

@@ -1,4 +1,4 @@
-"""Native `/nektar` slash command for Hermes Agent (v1.1.3).
+"""Native `/nektar` slash command for Hermes Agent (v1.1.4).
 
 Registers a single top-level slash command (`/nektar`) across every Hermes surface
 (Desktop App, CLI, Ink TUI, Telegram, Discord, Slack) via `ctx.register_command(...)`.
@@ -176,7 +176,7 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
 
     status = _parse_json_dict(call_nektar_get("/v1/status", cfg, timeout_s=5.0)) or {}
     lawbooks = _parse_json_dict(call_nektar_get("/v1/lawbooks", cfg, timeout_s=5.0)) or {}
-    companion = _parse_json_dict(call_nektar_get("/v1/companion/status", cfg, timeout_s=3.0)) or {}
+    companion = _probe_companion_status(cfg, timeout_s=3.0)
     shards = [
         str(s) for s in (lawbooks.get("shards") or [])
         if isinstance(s, str) and not s.startswith("__")
@@ -198,7 +198,7 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
 
     lines = [
         f"**Nektar Status** (`{base_url}`)",
-        f"- **Robot Judge:** Online (`v{version}`)",
+        f"- **Immune System:** Online (`v{version}`)",
         f"- **Network:** {net_label}" + (f" (block height {height})" if isinstance(height, int) and height > 0 else ""),
         f"- **Local rulebooks:** {len(shards)} *(run `/nektar list` to view)*",
     ]
@@ -267,6 +267,26 @@ def _cmd_list(cfg: dict[str, Any]) -> str:
     return "\n\n".join(sections)
 
 
+def _probe_companion_status(cfg: dict[str, Any], timeout_s: float = 3.0) -> dict[str, Any]:
+    """Detect connected `nektar-memory` companion via Judge proxy OR direct loopback `/v1/health`."""
+    companion = _parse_json_dict(call_nektar_get("/v1/companion/status", cfg, timeout_s=timeout_s)) or {}
+    if companion.get("connected"):
+        return companion
+    mem_url, _ = discover_loopback_memory_daemon(cfg)
+    if not mem_url:
+        return {}
+    health = _call_memory_get("/v1/health", cfg, timeout_s=timeout_s)
+    if not health or health.get("ok") is not True:
+        return {}
+    return {
+        "connected": True,
+        "version": str(health.get("version") or "unknown"),
+        "baseUrl": mem_url,
+        "network": str(health.get("network") or "main"),
+        "judge": health.get("judge") if isinstance(health.get("judge"), dict) else {},
+    }
+
+
 def _call_memory_get(path: str, cfg: dict[str, Any], timeout_s: float = 2.5) -> Optional[dict[str, Any]]:
     mem_url, mem_tok = discover_loopback_memory_daemon(cfg)
     if not mem_url:
@@ -318,6 +338,18 @@ def _cmd_hubs(cfg: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _access_zone_badge(tier_key: Any) -> str:
+    try:
+        t = int(str(tier_key))
+    except ValueError:
+        return f"Zone {tier_key}"
+    if t <= 0:
+        return "Public"
+    if t < 80:
+        return "Working Memory"
+    return "Locked Vault"
+
+
 def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
     clean = (name or "").strip().strip("`'\"")
     if not clean:
@@ -342,11 +374,11 @@ def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
     rules_by_tier = data.get("rulesByTier") if isinstance(data.get("rulesByTier"), dict) else {}
 
     lines = [
-        f"**Rulebook `{clean}`** *(public view, Tier ≤ 25; private Tier-80 secrets stay hidden)*",
+        f"**Rulebook `{clean}`** *(Public & Working Memory view; Locked Vault secrets stay hidden)*",
         f"- **Saved:** {fact_count} facts · {rule_count} rules",
     ]
     if prohibitions:
-        lines.append("- **Hard bans (Tier 0):** " + ", ".join(f"`{p}`" for p in prohibitions[:8]))
+        lines.append("- **Hard bans (Public):** " + ", ".join(f"`{p}`" for p in prohibitions[:8]))
     if req_inputs:
         lines.append("- **Per-check inputs:** " + ", ".join(f"`{p}`" for p in req_inputs[:8]))
     if rules_by_tier:
@@ -365,12 +397,12 @@ def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
                 seen_clauses.add(dedup_key)
                 if shown >= 12:
                     break
-                lines.append(f"  - `[Tier {tier_key}]` `{norm_clause}`")
+                lines.append(f"  - `[{_access_zone_badge(tier_key)}]` `{norm_clause}`")
                 shown += 1
         if len(seen_clauses) > shown:
             lines.append(f"  *(showing {shown} of {len(seen_clauses)} unique visible rules)*")
     else:
-        lines.append("- **Visible rules:** *(none at Tier ≤ 25)*")
+        lines.append("- **Visible rules:** *(none in Public or Working Memory)*")
     return "\n".join(lines)
 
 
@@ -562,7 +594,7 @@ def _cmd_share(
         f"- **File:** `{out_path}` ({_fmt_bytes(len(formatted.encode('utf-8')))})\n"
         f"- **Verify 100% offline:** `nektar verify \"{out_path}\"`\n"
         f"- **Inspect locally:** `{base_url}/verify#{tok}`\n\n"
-        "*(Public/redacted proof only — private Tier-80 secrets are never included.)*"
+        "*(Public/redacted proof only — Locked Vault secrets are never included.)*"
     )
 
 
@@ -589,14 +621,14 @@ def _cmd_doctor(cfg: dict[str, Any]) -> str:
 
     status = _parse_json_dict(call_nektar_get("/v1/status", cfg, timeout_s=5.0)) or {}
     sync_raw = _parse_json_dict(call_nektar_get("/v1/sync/status", cfg, timeout_s=5.0)) or {}
-    companion = _parse_json_dict(call_nektar_get("/v1/companion/status", cfg, timeout_s=3.0)) or {}
+    companion = _probe_companion_status(cfg, timeout_s=3.0)
     sync_st = sync_raw.get("status") if isinstance(sync_raw.get("status"), dict) else {}
     bal = status.get("balanceSats")
     fund_addr = str(status.get("fundAddress") or "").strip()
 
     lines = [
         f"**Nektar Doctor** (`{base_url}`)",
-        f"- **Robot Judge:** OK (`v{health.get('version', '0.1.0')}` · {health.get('network', 'main')})",
+        f"- **Immune System:** OK (`v{health.get('version', '0.1.0')}` · {health.get('network', 'main')})",
     ]
     if companion.get("connected"):
         lines.append(
@@ -637,6 +669,23 @@ def _hermes_home_dir() -> Path:
     return Path.home() / ".hermes"
 
 
+def _merge_memory_mcp_server_entry(existing: Any, entry: dict[str, Any]) -> dict[str, Any]:
+    """Preserve an existing stdio `nektar-memory` command entry (with `verify` excluded), else write HTTP entry."""
+    if isinstance(existing, dict) and str(existing.get("command") or "").strip():
+        merged = dict(existing)
+        tools_cfg = merged.get("tools")
+        tools_dict = dict(tools_cfg) if isinstance(tools_cfg, dict) else {}
+        excl = tools_dict.get("exclude")
+        excl_list = list(excl) if isinstance(excl, list) else []
+        if "verify" not in excl_list:
+            excl_list.append("verify")
+        tools_dict["exclude"] = excl_list
+        merged["tools"] = tools_dict
+        merged.setdefault("enabled", True)
+        return merged
+    return entry
+
+
 def _upsert_env_key(env_path: Path, key: str, value: str) -> None:
     lines: list[str] = []
     if env_path.is_file():
@@ -656,6 +705,65 @@ def _upsert_env_key(env_path: Path, key: str, value: str) -> None:
     env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
+def _upsert_minimal_yaml_fallback(cfg_path: Path, mem_url: str, env_key: str) -> bool:
+    """Zero-dependency YAML fallback when neither ruamel.yaml nor PyYAML is installed."""
+    http_block = [
+        "  nektar-memory:",
+        f"    url: {mem_url}/mcp",
+        "    headers:",
+        f"      Authorization: Bearer ${{{env_key}}}",
+        "    tools:",
+        "      exclude:",
+        "        - verify",
+    ]
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    if not cfg_path.is_file():
+        cfg_path.write_text("mcp_servers:\n" + "\n".join(http_block) + "\n", encoding="utf-8")
+        return True
+    raw = cfg_path.read_text(encoding="utf-8")
+    lines = raw.splitlines()
+    mcp_idx = next((i for i, ln in enumerate(lines) if ln.strip() == "mcp_servers:" and not ln.startswith(" ")), -1)
+    if mcp_idx < 0:
+        sep = "" if (not raw or raw.endswith("\n")) else "\n"
+        cfg_path.write_text(raw + sep + "mcp_servers:\n" + "\n".join(http_block) + "\n", encoding="utf-8")
+        return True
+    nm_idx = -1
+    for i in range(mcp_idx + 1, len(lines)):
+        ln = lines[i]
+        stripped = ln.strip()
+        if stripped and not stripped.startswith("#") and not ln.startswith(" "):
+            break
+        if ln.startswith("  nektar-memory:") and (len(ln) == len("  nektar-memory:") or ln[len("  nektar-memory:") :].strip().startswith("#") or not ln[len("  nektar-memory:") :].strip()):
+            nm_idx = i
+            break
+    if nm_idx < 0:
+        updated = lines[: mcp_idx + 1] + http_block + lines[mcp_idx + 1 :]
+        cfg_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+        return True
+    end_idx = nm_idx + 1
+    while end_idx < len(lines):
+        ln = lines[end_idx]
+        stripped = ln.strip()
+        if stripped and not stripped.startswith("#") and (len(ln) - len(ln.lstrip(" "))) <= 2:
+            break
+        end_idx += 1
+    block = lines[nm_idx:end_idx]
+    has_stdio_cmd = any(ln.strip().startswith("command:") for ln in block)
+    if has_stdio_cmd:
+        has_verify_excl = any(ln.strip() in ("- verify", "- 'verify'", '- "verify"') or ("exclude:" in ln and "verify" in ln) for ln in block)
+        if not has_verify_excl:
+            block = block + [
+                "    tools:",
+                "      exclude:",
+                "        - verify",
+            ]
+        updated = lines[:nm_idx] + block + lines[end_idx:]
+    else:
+        updated = lines[:nm_idx] + http_block + lines[end_idx:]
+    cfg_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+    return True
+
+
 def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
     """Start Nektar (Judge + Memory), register Hermes MCP cleanly, and optionally attach an Obsidian vault."""
     base_url, _ = discover_loopback_daemon(cfg)
@@ -663,11 +771,11 @@ def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
     if not mem_url:
         return "Refusing non-loopback `memory_server_url`. Nektar only connects to local `127.0.0.1` / `localhost`."
 
-    companion = _parse_json_dict(call_nektar_get("/v1/companion/status", cfg, timeout_s=2.5)) or {}
+    companion = _probe_companion_status(cfg, timeout_s=2.5)
     if not companion.get("connected") and base_url:
         ensure_local_daemon_running(cfg, base_url, force=True, wait_s=7.0)
         mem_url, mem_token = discover_loopback_memory_daemon(cfg)
-        companion = _parse_json_dict(call_nektar_get("/v1/companion/status", cfg, timeout_s=3.0)) or {}
+        companion = _probe_companion_status(cfg, timeout_s=3.0)
 
     if not companion.get("connected"):
         return (
@@ -700,7 +808,7 @@ def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
         servers = raw_cfg.get("mcp_servers")
         if not isinstance(servers, dict):
             servers = {}
-        servers["nektar-memory"] = entry
+        servers["nektar-memory"] = _merge_memory_mcp_server_entry(servers.get("nektar-memory"), entry)
         raw_cfg["mcp_servers"] = servers
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         with cfg_path.open("w", encoding="utf-8") as fh:
@@ -718,27 +826,15 @@ def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
             servers = raw_cfg.get("mcp_servers")
             if not isinstance(servers, dict):
                 servers = {}
-            servers["nektar-memory"] = entry
+            servers["nektar-memory"] = _merge_memory_mcp_server_entry(servers.get("nektar-memory"), entry)
             raw_cfg["mcp_servers"] = servers
             cfg_path.parent.mkdir(parents=True, exist_ok=True)
             cfg_path.write_text(yaml.safe_dump(raw_cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
             saved = True
         except Exception:  # noqa: BLE001
             saved = False
-    if not saved and not cfg_path.is_file():
-        cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        minimal_yaml = (
-            "mcp_servers:\n"
-            "  nektar-memory:\n"
-            f"    url: {mem_url}/mcp\n"
-            "    headers:\n"
-            f"      Authorization: Bearer ${{{env_key}}}\n"
-            "    tools:\n"
-            "      exclude:\n"
-            "        - verify\n"
-        )
-        cfg_path.write_text(minimal_yaml, encoding="utf-8")
-        saved = True
+    if not saved:
+        saved = _upsert_minimal_yaml_fallback(cfg_path, mem_url, env_key)
     if not saved:
         return (
             f"Detected `nektar-memory` at `{mem_url}`.\n"
@@ -751,7 +847,7 @@ def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
         pass
 
     lines = [
-        f"**Connected Hermes to Nektar (`{mem_url}/mcp` + Robot Judge)!**",
+        f"**Connected Hermes to Nektar (`{mem_url}/mcp` + Immune System)!**",
         "- Exposed Git-versioned Memory tools: `remember`, `recall`, `groundedAnswer`, `memory`, `ilang`",
         "- Excluded duplicate `verify` so Hermes uses one unified `nektar_verify` tool for both Rulebooks and Memory Spaces.",
     ]

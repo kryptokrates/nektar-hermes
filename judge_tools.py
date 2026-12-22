@@ -1,6 +1,6 @@
-"""Native Hermes tool registrations for the local Nektar Robot Judge daemon (v0.1.0 experimental).
+"""Native Hermes tool registrations for the local Nektar Immune System daemon.
 
-Exposes the 5 Glass Wall Robot Judge tools directly via `ctx.register_tool(...)` so users install
+Exposes the 5 Glass Wall Immune System tools directly via `ctx.register_tool(...)` so users install
 a single Hermes plugin (`nektar`) with zero manual MCP wiring:
   - nektar_assert_fact
   - nektar_commit_rule
@@ -692,7 +692,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                         },
                     },
                 },
-                "maxTier": {"type": "integer", "description": "Privacy ceiling (e.g. 25 hides level-80 private secrets)"},
+                "maxTier": {"type": "integer", "description": "Privacy ceiling (e.g. 25 = Working Memory; hides Locked Vault secrets)"},
                 "atAnchor": {"type": "integer", "description": "Past timestamp batch N for time-travel replay"},
                 "hubUrl": {"type": "string", "description": "External Hub URL hosting a shared rulebook"},
                 "offerId": {"type": "string", "description": "Shared rulebook offer ID"},
@@ -745,7 +745,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                     ),
                 },
                 "ledger": {"type": "string", "description": "Rulebook name"},
-                "maxTier": {"type": "integer", "description": "For action=schema: privacy ceiling (e.g. 25 hides level-80 secrets)"},
+                "maxTier": {"type": "integer", "description": "For action=schema: privacy ceiling (e.g. 25 = Working Memory; hides Locked Vault secrets)"},
                 "includeRules": {"type": "boolean", "description": "For action=state: include visible rules"},
                 "includeTransitions": {"type": "boolean", "description": "For action=state|anchor: include decision history"},
                 "async": {"type": "boolean", "description": "For action=anchor|deploy_rulebook: timestamp in background"},
@@ -795,7 +795,7 @@ def register_nektar_tools(
     ctx: Any,
     load_config_fn: Callable[[], dict[str, Any]],
 ) -> int:
-    """Register all 5 native Nektar Robot Judge tools on Hermes `PluginContext`."""
+    """Register all 5 native Nektar Immune System tools on Hermes `PluginContext`."""
     if not hasattr(ctx, "register_tool"):
         return 0
     count = 0

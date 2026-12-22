@@ -66,7 +66,7 @@ class TestNektarHermesPlugin(unittest.TestCase):
             returncode=2,
             stdout=json.dumps({
                 "action": "block",
-                "message": "Blocked by Nektar Robot Judge: DENIED [receipt: nektarr1.DENY_TOKEN_99999]",
+                "message": "Blocked by Nektar Immune System: DENIED [receipt: nektarr1.DENY_TOKEN_99999]",
                 "receipt": "nektarr1.DENY_TOKEN_99999",
             }),
             stderr="NEKTAR GATE BLOCKED",
@@ -296,6 +296,52 @@ class TestNektarHermesPlugin(unittest.TestCase):
             self.assertIn("`finance`", ls_out)
             self.assertIn("Connected Memory Spaces (2)", ls_out)
             self.assertIn("`trip-notes`", ls_out)
+
+    def test_slash_status_doctor_and_connect_fallback_to_direct_memory_health(self) -> None:
+        import slash_command as sc
+
+        def fake_judge_get(path: str, _cfg: dict, timeout_s: float = 5.0) -> str:
+            if path == "/healthz":
+                return json.dumps({"ok": True, "version": "1.2.2", "network": "main"})
+            if path == "/v1/status":
+                return json.dumps({"height": 980851, "balanceSats": 0})
+            if path == "/v1/lawbooks":
+                return json.dumps({"ok": True, "shards": ["safety"]})
+            if path == "/v1/companion/status":
+                return "404 page not found"
+            return "{}"
+
+        def fake_mem_get(path: str, _cfg: dict, timeout_s: float = 2.5):
+            if path == "/v1/health":
+                return {"ok": True, "version": "1.2.2", "network": "main", "judge": {"connected": True}}
+            if path == "/v1/spaces":
+                return {"spaces": [{"repo": "teambrain"}]}
+            return None
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(sc, "discover_loopback_daemon", return_value=("http://127.0.0.1:18420", "jtok")),
+            mock.patch.object(sc, "discover_loopback_memory_daemon", return_value=("http://127.0.0.1:18422", "mtok")),
+            mock.patch.object(sc, "call_nektar_get", side_effect=fake_judge_get),
+            mock.patch.object(sc, "_call_memory_get", side_effect=fake_mem_get),
+            mock.patch.object(sc, "list_attached_vaults", return_value=[]),
+            mock.patch.object(sc, "discover_obsidian_vaults", return_value=[]),
+            mock.patch.object(sc, "_hermes_home_dir", return_value=Path(tmp)),
+        ):
+            cfg_file = Path(tmp) / "config.yaml"
+            cfg_file.write_text(
+                "mcp_servers:\n  nektar-memory:\n    command: nektar-memory\n    args: [mcp, --client, hermes]\n    enabled: true\n",
+                encoding="utf-8",
+            )
+            st_out = sc._cmd_status({})
+            self.assertIn("Memory Companion:** Connected (`v1.2.2`", st_out)
+            doc_out = sc._cmd_doctor({})
+            self.assertIn("Memory Companion:** OK (`v1.2.2`", doc_out)
+            conn_out = sc._cmd_connect({})
+            self.assertIn("Connected Hermes to Nektar", conn_out)
+            updated_yaml = cfg_file.read_text(encoding="utf-8")
+            self.assertIn("command: nektar-memory", updated_yaml)
+            self.assertIn("verify", updated_yaml)
 
 
 if __name__ == "__main__":

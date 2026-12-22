@@ -27,7 +27,7 @@ description: >-
   reads/writes only its own local files (~/.hermes/nektar.json, ~/.hermes/state/nektar-gate.jsonl,
   ~/.nektar/, and ~/.config/nektar/creds/hermes.cred.json). The local Nektar binary connects to
   https://overlay.nektar.run and https://overlay2.nektar.run for rulebook discovery and timestamps,
-  and creates optional verification links for https://nektar.run/verify. No self-updater; no
+  and verifies nektarr1.* receipts, .proof.html Proof Cards, and .zip Brain-Packs 100% offline. No self-updater; no
   telemetry.
 maintainer: kryptokrates
 tier: community
