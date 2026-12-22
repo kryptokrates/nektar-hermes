@@ -69,18 +69,77 @@ def _read_http_token_near(daemon_json_path: Path) -> str:
     return ""
 
 
+def resolve_target_network(cfg: Optional[dict[str, Any]], *urls: str) -> str:
+    """Determine target Nektar network (`'test'` or `'main'`) without cross-network fallback."""
+    c = cfg or {}
+    raw_testnet = c.get("testnet")
+    if raw_testnet is True or (
+        isinstance(raw_testnet, str) and raw_testnet.strip().lower() in ("1", "true", "yes")
+    ):
+        return "test"
+    raw_net = str(c.get("network") or os.environ.get("NEKTAR_NETWORK") or "").strip().lower()
+    if raw_net in ("test", "testnet"):
+        return "test"
+
+    all_urls = [
+        *urls,
+        str(c.get("server_url") or ""),
+        str(os.environ.get("NEKTAR_SERVER_URL") or ""),
+        str(c.get("memory_server_url") or ""),
+        str(os.environ.get("NEKTAR_MEMORY_URL") or ""),
+    ]
+    for raw_u in all_urls:
+        u = (raw_u or "").strip()
+        if not u:
+            continue
+        try:
+            port = urlparse(u).port
+        except Exception:  # noqa: BLE001
+            port = None
+        if port in (18430, 18432):
+            return "test"
+        if port in (18420, 18422):
+            return "main"
+    return "main"
+
+
+def _daemon_info_network(info: dict[str, Any], url: str) -> str:
+    raw_net = str(info.get("network") or "").strip().lower()
+    if raw_net in ("test", "testnet"):
+        return "test"
+    if raw_net in ("main", "mainnet"):
+        return "main"
+    try:
+        port = urlparse(url).port
+    except Exception:  # noqa: BLE001
+        port = None
+    if port in (18430, 18432):
+        return "test"
+    if port in (18420, 18422):
+        return "main"
+    return ""
+
+
 def discover_loopback_daemon(cfg: dict[str, Any]) -> tuple[str, str]:
-    """Return `(base_url, bearer_token)` for the local loopback Nektar daemon, or ("", "")."""
-    explicit_url = str(cfg.get("server_url") or os.environ.get("NEKTAR_SERVER_URL") or "").strip().rstrip("/")
+    """Return `(base_url, bearer_token)` for the local loopback Nektar daemon, or ("", "").
+
+    Strictly isolates `main` (:18420, `~/.nektar/main/*`) and `test` (:18430, `~/.nektar/test/*`)
+    so Mainnet bearer tokens are never sent to Testnet daemons or vice versa.
+    """
+    explicit_url = str((cfg or {}).get("server_url") or os.environ.get("NEKTAR_SERVER_URL") or "").strip().rstrip("/")
+    if explicit_url and not _is_loopback_url(explicit_url):
+        return "", ""
+
+    target_net = resolve_target_network(cfg, explicit_url)
+    default_url = "http://127.0.0.1:18430" if target_net == "test" else "http://127.0.0.1:18420"
     home = Path.home()
     candidates = [
-        home / ".nektar" / "active-daemon.json",
-        home / ".nektar" / "main" / "daemon.json",
-        home / ".nektar" / "test" / "daemon.json",
+        (home / ".nektar" / "active-daemon.json", True),
+        (home / ".nektar" / target_net / "daemon.json", False),
     ]
     found_url = ""
     token = ""
-    for p in candidates:
+    for p, is_active_ptr in candidates:
         try:
             if not p.is_file():
                 continue
@@ -88,8 +147,12 @@ def discover_loopback_daemon(cfg: dict[str, Any]) -> tuple[str, str]:
             if not isinstance(info, dict):
                 continue
             u = str(info.get("url") or "").strip().rstrip("/")
+            if is_active_ptr:
+                info_net = _daemon_info_network(info, u)
+                if info_net and info_net != target_net:
+                    continue
             tok = str(info.get("authToken") or info.get("token") or "").strip()
-            if not tok:
+            if not tok and not is_active_ptr:
                 tok = _read_http_token_near(p)
             if explicit_url:
                 if u == explicit_url:
@@ -103,19 +166,53 @@ def discover_loopback_daemon(cfg: dict[str, Any]) -> tuple[str, str]:
         except Exception:  # noqa: BLE001
             continue
 
-    url = explicit_url or found_url or "http://127.0.0.1:18420"
+    url = explicit_url or found_url or default_url
     if not _is_loopback_url(url):
         return "", ""
     if not token:
-        for tok_file in (home / ".nektar" / "main" / "http-token", home / ".nektar" / "test" / "http-token"):
-            try:
-                if tok_file.is_file():
-                    token = tok_file.read_text(encoding="utf-8").strip()
-                    if token:
-                        break
-            except OSError:
-                continue
+        tok_file = home / ".nektar" / target_net / "http-token"
+        try:
+            if tok_file.is_file():
+                token = tok_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            token = ""
     return url, token
+
+
+def discover_loopback_gate_tokens(cfg: dict[str, Any]) -> tuple[str, list[str]]:
+    """Return `(base_url, tokens)` for base `Public` safety checks on the active network only."""
+    base_url, primary_tok = discover_loopback_daemon(cfg)
+    if not base_url or not _is_loopback_url(base_url):
+        return "", []
+    target_net = resolve_target_network(cfg, base_url)
+    net_dir = Path.home() / ".nektar" / target_net
+    tokens: list[str] = []
+
+    def _add(val: str) -> None:
+        v = (val or "").strip()
+        if v and v not in tokens:
+            tokens.append(v)
+
+    for fname in ("operator-token", "dock-token", "http-token"):
+        p = net_dir / fname
+        try:
+            if p.is_file():
+                _add(p.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+
+    daemon_json = net_dir / "daemon.json"
+    try:
+        if daemon_json.is_file():
+            info = json.loads(daemon_json.read_text(encoding="utf-8"))
+            if isinstance(info, dict):
+                _add(str(info.get("dockToken") or ""))
+                _add(str(info.get("authToken") or info.get("token") or ""))
+    except Exception:  # noqa: BLE001
+        pass
+
+    _add(primary_tok)
+    return base_url, tokens
 
 
 def mainnet_approval_reason(tool_name: str, tool_args: dict[str, Any]) -> Optional[str]:
@@ -602,7 +699,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "annotation": {"type": "string", "description": "Optional display note"},
                 "entries": {
                     "type": "array",
-                    "description": "Batch multiple tier fact groups in 1 call",
+                    "description": "Batch multiple Access Zone fact groups in 1 call",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -643,7 +740,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 },
                 "entries": {
                     "type": "array",
-                    "description": "Batch multiple tier rule groups in 1 call",
+                    "description": "Batch multiple Access Zone rule groups in 1 call",
                     "items": {
                         "type": "object",
                         "properties": {

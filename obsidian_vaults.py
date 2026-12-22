@@ -19,13 +19,52 @@ from urllib.request import Request, urlopen
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
+def _resolve_target_network(cfg: Optional[dict[str, Any]], *urls: str) -> str:
+    c = cfg or {}
+    raw_testnet = c.get("testnet")
+    if raw_testnet is True or (
+        isinstance(raw_testnet, str) and raw_testnet.strip().lower() in ("1", "true", "yes")
+    ):
+        return "test"
+    raw_net = str(c.get("network") or os.environ.get("NEKTAR_NETWORK") or "").strip().lower()
+    if raw_net in ("test", "testnet"):
+        return "test"
+
+    all_urls = [
+        *urls,
+        str(c.get("memory_server_url") or ""),
+        str(os.environ.get("NEKTAR_MEMORY_URL") or ""),
+        str(c.get("server_url") or ""),
+        str(os.environ.get("NEKTAR_SERVER_URL") or ""),
+    ]
+    for raw_u in all_urls:
+        u = (raw_u or "").strip()
+        if not u:
+            continue
+        try:
+            port = urlparse(u).port
+        except Exception:  # noqa: BLE001
+            port = None
+        if port in (18430, 18432):
+            return "test"
+        if port in (18420, 18422):
+            return "main"
+    return "main"
+
+
 def _discover_loopback_memory_daemon(cfg: dict[str, Any]) -> tuple[str, str]:
-    """Self-contained loopback discovery for the local Nektar Memory daemon (:18422/:18432)."""
-    raw_url = str(
+    """Self-contained loopback discovery for the local Nektar Memory daemon (:18422/:18432).
+
+    Strictly isolates `main` (`~/.nektar-memory/main/http-token`) and
+    `test` (`~/.nektar-memory/test/http-token`) with zero cross-network fallback.
+    """
+    explicit = str(
         (cfg or {}).get("memory_server_url")
         or os.environ.get("NEKTAR_MEMORY_URL")
-        or "http://127.0.0.1:18422"
+        or ""
     ).strip().rstrip("/")
+    net_sub = _resolve_target_network(cfg, explicit)
+    raw_url = explicit or ("http://127.0.0.1:18432" if net_sub == "test" else "http://127.0.0.1:18422")
     parsed = urlparse(raw_url)
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in ("http", "https") or host not in _LOOPBACK_HOSTS:
@@ -38,20 +77,12 @@ def _discover_loopback_memory_daemon(cfg: dict[str, Any]) -> tuple[str, str]:
         or ""
     ).strip()
     if not token:
-        home = Path.home()
-        net_sub = "test" if parsed.port == 18432 else "main"
-        for cand in (
-            home / ".nektar-memory" / net_sub / "http-token",
-            home / ".nektar-memory" / "main" / "http-token",
-        ):
-            if cand.is_file():
-                try:
-                    t = cand.read_text(encoding="utf-8").strip()
-                    if t:
-                        token = t
-                        break
-                except OSError:
-                    pass
+        cand = Path.home() / ".nektar-memory" / net_sub / "http-token"
+        if cand.is_file():
+            try:
+                token = cand.read_text(encoding="utf-8").strip()
+            except OSError:
+                token = ""
     return raw_url, token
 
 

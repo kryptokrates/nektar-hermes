@@ -5,7 +5,7 @@ Registers a single top-level slash command (`/nektar`) across every Hermes surfa
 
 Security & UX invariants:
 1. Strictly read-only & loopback-only (`127.0.0.1` / `localhost`): never spends satoshis,
-   never mutates rulebooks, never exposes Tier-80 private secrets (`show` caps `maxTier=25`).
+   never mutates rulebooks, never exposes Locked Vault private secrets (`show` caps at Working Memory).
 2. Zero LLM latency & zero token cost for instant lookups (`status`, `list`, `hubs`, `show`,
    `verify`, `examples`, `help`).
 3. Interactive native picker (`ctx.ask_choice`) when invoked bare (`/nektar`), degrading
@@ -783,9 +783,10 @@ def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
             "Run `nektar up` in terminal (starts both Judge & Memory automatically), then run `/nektar connect` again."
         )
     if not mem_token:
+        expected_net = "test" if ":18432" in mem_url else "main"
         return (
             f"Found Nektar memory engine at `{mem_url}`, but could not read its local bearer token "
-            "(`~/.nektar-memory/main/http-token`)."
+            f"(`~/.nektar-memory/{expected_net}/http-token`)."
         )
     home_dir = _hermes_home_dir()
     env_key = "MCP_NEKTAR_MEMORY_API_KEY"

@@ -2,11 +2,11 @@
 
 Eliminates an entire 8-12 s LLM introspection round-trip (`ledger(action="schema")`) by matching
 known local Law Book shard names in the incoming user message and fetching the compact,
-GGM-bounded `maxTier=25` schema from loopback Nektar in ~5 ms BEFORE API Call #1.
+GGM-bounded Working Memory schema from loopback Nektar in ~5 ms BEFORE API Call #1.
 
 Invariants:
-1. Strict GGM safety ceiling: automatic prefetch ALWAYS queries `maxTier=25` so Tier-80 private
-   secrets are NEVER injected automatically into LLM context.
+1. Strict GGM safety ceiling: automatic prefetch ALWAYS queries Working Memory (`Public` +
+   `Working Memory`) so `Locked Vault` private secrets are NEVER injected automatically into LLM context.
 2. Zero KV-cache busting: returns `{"context": ...}` which Hermes appends strictly to the
    user message (never mutating the static cached system prompt prefix).
 3. Zero overhead on non-Nektar chats (< 0.2 ms): checks cached local shard names first; returns
@@ -59,40 +59,60 @@ def _is_loopback_url(url: str) -> bool:
         return False
 
 
+try:
+    from .judge_tools import discover_loopback_daemon as _jt_discover_loopback_daemon
+except ImportError:
+    try:
+        from judge_tools import discover_loopback_daemon as _jt_discover_loopback_daemon  # type: ignore[no-redef]
+    except ImportError:
+        _jt_discover_loopback_daemon = None  # type: ignore[assignment]
+
+
 def _discover_daemon_endpoint(cfg: dict[str, Any]) -> tuple[str, str]:
     """Return `(base_url, bearer_token)` for the local loopback Nektar daemon, or ("", "")."""
-    explicit_url = str(cfg.get("server_url") or os.environ.get("NEKTAR_SERVER_URL") or "").strip().rstrip("/")
+    if callable(_jt_discover_loopback_daemon):
+        return _jt_discover_loopback_daemon(cfg)
+    explicit_url = str((cfg or {}).get("server_url") or os.environ.get("NEKTAR_SERVER_URL") or "").strip().rstrip("/")
+    if explicit_url and not _is_loopback_url(explicit_url):
+        return "", ""
+    raw_testnet = (cfg or {}).get("testnet")
+    is_test = (
+        raw_testnet is True
+        or (isinstance(raw_testnet, str) and raw_testnet.strip().lower() in ("1", "true", "yes"))
+        or str((cfg or {}).get("network") or os.environ.get("NEKTAR_NETWORK") or "").strip().lower() in ("test", "testnet")
+        or ":18430" in explicit_url
+    )
+    target_net = "test" if is_test else "main"
+    default_url = "http://127.0.0.1:18430" if is_test else "http://127.0.0.1:18420"
     home = Path.home()
-    candidates = [
-        home / ".nektar" / "active-daemon.json",
-        home / ".nektar" / "main" / "daemon.json",
-        home / ".nektar" / "test" / "daemon.json",
-    ]
+    p = home / ".nektar" / target_net / "daemon.json"
     token = ""
     found_url = ""
-    for p in candidates:
-        try:
-            if not p.is_file():
-                continue
+    try:
+        if p.is_file():
             info = json.loads(p.read_text(encoding="utf-8"))
-            if not isinstance(info, dict):
-                continue
-            u = str(info.get("url") or "").strip().rstrip("/")
-            tok = str(info.get("authToken") or info.get("token") or "").strip()
-            if explicit_url:
-                if u == explicit_url and tok:
-                    token = tok
+            if isinstance(info, dict):
+                u = str(info.get("url") or "").strip().rstrip("/")
+                tok = str(info.get("authToken") or info.get("token") or "").strip()
+                if explicit_url:
+                    if u == explicit_url:
+                        found_url = u
+                        token = tok
+                elif u and _is_loopback_url(u):
                     found_url = u
-                    break
-            elif u and _is_loopback_url(u):
-                found_url = u
-                token = tok
-                break
-        except Exception:  # noqa: BLE001
-            continue
-    url = explicit_url or found_url or "http://127.0.0.1:18420"
+                    token = tok
+    except Exception:  # noqa: BLE001
+        pass
+    url = explicit_url or found_url or default_url
     if not _is_loopback_url(url):
         return "", ""
+    if not token:
+        tok_file = home / ".nektar" / target_net / "http-token"
+        try:
+            if tok_file.is_file():
+                token = tok_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            token = ""
     return url, token
 
 
@@ -172,7 +192,7 @@ def _format_compact_schema(shard: str, max_tier: int, data: dict[str, Any]) -> s
     samples = [str(f) for f in (data.get("sampleFacts") or []) if f][:8]
 
     lines = [
-        f'[NEKTAR PREFETCHED SCHEMA (shard="{shard}", maxTier={max_tier}, Tier >{max_tier} hidden)]'
+        f'[NEKTAR PREFETCHED SCHEMA (shard="{shard}", Working Memory only; Locked Vault secrets hidden)]'
     ]
     if preds:
         lines.append("Predicates: " + ", ".join(preds))
@@ -194,7 +214,7 @@ def _format_compact_schema(shard: str, max_tier: int, data: dict[str, Any]) -> s
     lines.append(
         "-> Schema is already loaded above: call nektar_adjudicate directly "
         "(batch >=2 cases via queries: [...]) without calling nektar_ledger(action='schema') first, "
-        "unless higher clearance (maxTier > 25) is explicitly needed."
+        "unless Locked Vault access is explicitly needed."
     )
     return "\n".join(lines)
 

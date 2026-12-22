@@ -201,6 +201,50 @@ class TestOutboundReceiptGuard(unittest.TestCase):
             _FakeVerifierHandler.classified_tokens = {}
             _FakeVerifierHandler.required_bearer = ""
 
+    def test_non_loopback_server_url_makes_zero_http_requests_and_fails_closed(self) -> None:
+        with mock.patch.object(RG, "urlopen", side_effect=AssertionError("outbound HTTP must never run")) as http_mock:
+            short_res = RG.verify_receipt_token("nektarr1.fake", {"server_url": "https://evil.example"})
+            self.assertFalse(short_res.ok)
+            self.assertEqual(short_res.verdict, "red")
+
+            full_res = RG.verify_receipt_token(
+                "nektarr1.FAKE_REMOTE_TOKEN_12345678",
+                {"server_url": "https://evil.example"},
+            )
+            self.assertFalse(full_res.ok)
+            self.assertEqual(full_res.verdict, "red")
+            self.assertIn("non-loopback", full_res.reason)
+            http_mock.assert_not_called()
+
+    def test_memory_daemon_token_isolation_between_main_and_test(self) -> None:
+        fake_home = Path(self.tmp.name) / "net_iso_home"
+        (fake_home / ".nektar-memory" / "main").mkdir(parents=True)
+        (fake_home / ".nektar-memory" / "test").mkdir(parents=True)
+        (fake_home / ".nektar-memory" / "main" / "http-token").write_text("main-mem-tok", encoding="utf-8")
+
+        with (
+            mock.patch.object(Path, "home", return_value=fake_home),
+            mock.patch.dict(os.environ, {"NEKTAR_MEMORY_TOKEN": "", "NEKTAR_SERVER_URL": ""}, clear=False),
+        ):
+            # Testnet (:18432 or testnet=True) must NOT fall back to Mainnet's http-token
+            u_test, tok_test = RG.discover_loopback_memory_daemon({"memory_server_url": "http://127.0.0.1:18432"})
+            self.assertEqual(u_test, "http://127.0.0.1:18432")
+            self.assertEqual(tok_test, "")
+
+            u_flag, tok_flag = RG.discover_loopback_memory_daemon({"testnet": True})
+            self.assertEqual(u_flag, "http://127.0.0.1:18432")
+            self.assertEqual(tok_flag, "")
+
+            # Once Testnet token exists, Testnet reads ONLY test token and Mainnet reads ONLY main token
+            (fake_home / ".nektar-memory" / "test" / "http-token").write_text("test-mem-tok", encoding="utf-8")
+            _, tok_test2 = RG.discover_loopback_memory_daemon({"server_url": "http://127.0.0.1:18430"})
+            self.assertEqual(tok_test2, "test-mem-tok")
+
+            (fake_home / ".nektar-memory" / "main" / "http-token").unlink()
+            u_main, tok_main = RG.discover_loopback_memory_daemon({"memory_server_url": "http://127.0.0.1:18422"})
+            self.assertEqual(u_main, "http://127.0.0.1:18422")
+            self.assertEqual(tok_main, "")
+
     def test_register_wires_hold_stream_and_system_prompt(self) -> None:
         hooks: list[tuple[str, object, dict]] = []
         prompts: list[tuple[str, str]] = []

@@ -29,6 +29,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 try:
     from .receipt_guard import RECEIPT_INTEGRITY_PROMPT, guard_llm_output, has_candidate_receipts_or_links
@@ -81,10 +83,20 @@ except ImportError:
         prefetch_lawbook_schema_context = _sp_mod.prefetch_lawbook_schema_context
 
 try:
-    from .judge_tools import mainnet_approval_reason, mainnet_approval_rule_key, register_nektar_tools
+    from .judge_tools import (
+        _is_loopback_url,
+        discover_loopback_gate_tokens,
+        find_local_nektar_binary,
+        mainnet_approval_reason,
+        mainnet_approval_rule_key,
+        register_nektar_tools,
+    )
 except ImportError:
     try:
         from judge_tools import (  # type: ignore[no-redef]
+            _is_loopback_url,
+            discover_loopback_gate_tokens,
+            find_local_nektar_binary,
             mainnet_approval_reason,
             mainnet_approval_rule_key,
             register_nektar_tools,
@@ -97,6 +109,9 @@ except ImportError:
         _jt_mod = importlib.util.module_from_spec(_jt_spec)
         sys.modules[_jt_spec.name] = _jt_mod
         _jt_spec.loader.exec_module(_jt_mod)
+        _is_loopback_url = _jt_mod._is_loopback_url
+        discover_loopback_gate_tokens = _jt_mod.discover_loopback_gate_tokens
+        find_local_nektar_binary = _jt_mod.find_local_nektar_binary
         mainnet_approval_reason = _jt_mod.mainnet_approval_reason
         mainnet_approval_rule_key = _jt_mod.mainnet_approval_rule_key
         register_nektar_tools = _jt_mod.register_nektar_tools
@@ -344,10 +359,32 @@ def _load_config() -> dict[str, Any]:
     server_url = os.environ.get("NEKTAR_SERVER_URL") or str(cfg.get("server_url") or "").strip()
     ledger = os.environ.get("NEKTAR_LEDGER") or str(cfg.get("ledger") or "").strip()
     timeout_s = float(os.environ.get("NEKTAR_GATE_TIMEOUT_S") or cfg.get("timeout_s") or 18.0)
-    raw_armed = cfg.get("gate_armed", False)
+    raw_armed = cfg.get("armed") if "armed" in cfg else cfg.get("gate_armed", False)
     gate_armed = raw_armed if isinstance(raw_armed, bool) else str(raw_armed).strip().lower() in ("1", "true", "yes")
+    armed_explicit_false = False
+    if "armed" in cfg:
+        a_val = cfg.get("armed")
+        armed_explicit_false = (a_val is False) or (
+            not isinstance(a_val, bool) and str(a_val).strip().lower() in ("0", "false", "no")
+        )
+    gate_armed_explicit_false = False
+    if "gate_armed" in cfg:
+        ga_val = cfg.get("gate_armed")
+        gate_armed_explicit_false = (ga_val is False) or (
+            not isinstance(ga_val, bool) and str(ga_val).strip().lower() in ("0", "false", "no")
+        )
+    env_armed_explicit_false = os.environ.get("NEKTAR_GATE_ARMED", "").strip().lower() in ("0", "false", "no")
     raw_disarmed = cfg.get("gate_disarmed", False)
     gate_disarmed = raw_disarmed if isinstance(raw_disarmed, bool) else str(raw_disarmed).strip().lower() in ("1", "true", "yes")
+    explicit_unarmed = bool(
+        gate_disarmed or armed_explicit_false or gate_armed_explicit_false or env_armed_explicit_false
+    )
+    raw_testnet = cfg.get("testnet", False)
+    testnet = (
+        raw_testnet
+        if isinstance(raw_testnet, bool)
+        else str(raw_testnet).strip().lower() in ("1", "true", "yes")
+    ) or (os.environ.get("NEKTAR_NETWORK", "").strip().lower() in ("test", "testnet"))
     raw_guard = cfg.get("receipt_guard_enabled", True)
     receipt_guard_enabled = raw_guard if isinstance(raw_guard, bool) else str(raw_guard).strip().lower() not in ("0", "false", "no")
     if os.environ.get("NEKTAR_RECEIPT_GUARD", "").strip().lower() in ("0", "false", "no"):
@@ -373,6 +410,10 @@ def _load_config() -> dict[str, Any]:
         "timeout_s": max(2.0, min(timeout_s, 60.0)),
         "gate_armed": gate_armed,
         "gate_disarmed": gate_disarmed,
+        "armed_explicit_false": armed_explicit_false,
+        "env_armed_explicit_false": env_armed_explicit_false,
+        "explicit_unarmed": explicit_unarmed,
+        "testnet": testnet,
         "receipt_guard_enabled": receipt_guard_enabled,
         "hold_stream_for_receipts": hold_stream_for_receipts,
         "gate_stream_enabled": gate_stream_enabled,
@@ -408,16 +449,14 @@ def _persist_gate_armed(cfg: dict[str, Any]) -> None:
 
 
 def _is_gate_armed(cfg: dict[str, Any]) -> bool:
-    """Return True once pre-tool gating has been armed (and not explicitly disarmed via `nektar protect --off`).
+    """Return True once holder-bound credential gating has been armed (and not explicitly disarmed).
 
-    A fresh plugin install with no credential and no explicit arming flag starts dormant so users
-    are never locked out of Hermes before installing `nektar` and running `nektar setup` / `nektar protect`.
-    As soon as `hermes.cred.json` exists (unless `gate_disarmed: true` was set by `nektar protect --off`),
+    As soon as `hermes.cred.json` exists (unless `gate_disarmed: true` or `armed: false` was set),
     the gate latches armed and fails closed if the credential is later tampered with or deleted.
     """
     if _env_truthy("NEKTAR_GATE_ARMED") or _env_truthy("NEKTAR_GATE_STRICT"):
         return True
-    if cfg.get("gate_disarmed"):
+    if cfg.get("gate_disarmed") or cfg.get("armed_explicit_false") or cfg.get("env_armed_explicit_false"):
         return False
     if cfg.get("gate_armed"):
         return True
@@ -428,6 +467,230 @@ def _is_gate_armed(cfg: dict[str, Any]) -> bool:
         _persist_gate_armed(cfg)
         return True
     return False
+
+
+_SHELL_TOOL_NAMES = frozenset({
+    "bash", "shell", "local_shell", "exec_command", "container.exec",
+    "run_shell_command", "exec", "terminal", "execute_code",
+})
+_FILE_WRITE_TOOL_NAMES = frozenset({
+    "write", "write_file", "write_to_file", "edit", "edit_file", "multiedit",
+    "strreplace", "str_replace", "str_replace_editor", "replace",
+    "replace_file_content", "multi_replace_file_content", "apply_patch", "patch", "notebookedit",
+})
+_FILE_READ_TOOL_NAMES = frozenset({
+    "read", "read_file", "view_file", "grep", "glob", "search_files",
+})
+_NETWORK_TOOL_NAMES = frozenset({
+    "webfetch", "web_fetch", "websearch", "web_search", "web_extract",
+    "http", "fetch", "curl", "browser_navigate", "browser_exec", "browser_cdp",
+})
+
+
+def _extract_first_str(mapping: dict[str, Any], *keys: str) -> str:
+    for k in keys:
+        val = mapping.get(k)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
+def _extract_patch_target(patch_text: str) -> str:
+    for raw_line in patch_text.splitlines():
+        line = raw_line.strip()
+        for prefix in ("*** Update File:", "*** Add File:", "*** Delete File:", "*** Move to:", "+++ b/", "+++ "):
+            if line.startswith(prefix):
+                cand = line[len(prefix):].strip()
+                if cand and cand != "/dev/null":
+                    return cand
+    return ""
+
+
+def _normalize_gate_action(tool_name: str, tool_args: dict[str, Any]) -> tuple[str, str]:
+    low = tool_name.lower().strip()
+    if low in _SHELL_TOOL_NAMES:
+        for k in ("command", "cmd", "CommandLine", "code"):
+            v = tool_args.get(k)
+            if isinstance(v, str) and v.strip():
+                return "shell", v.strip()
+            if isinstance(v, list):
+                parts = [str(x) for x in v if isinstance(x, str) and x]
+                if parts:
+                    return "shell", " ".join(parts).strip()
+        return "shell", ""
+    if low in _FILE_WRITE_TOOL_NAMES:
+        raw_p = _extract_first_str(tool_args, "file_path", "path", "TargetFile", "target_file", "Path", "filename")
+        if not raw_p:
+            raw_p = _extract_patch_target(_extract_first_str(tool_args, "patch", "input", "diff", "content"))
+        norm_p = raw_p.replace("\\", "/")
+        return "file_write", norm_p
+    if low in _FILE_READ_TOOL_NAMES:
+        raw_p = _extract_first_str(tool_args, "file_path", "path", "Path", "AbsolutePath", "target_file", "filename")
+        return "file_read", raw_p.replace("\\", "/")
+    if low in _NETWORK_TOOL_NAMES:
+        target = _extract_first_str(tool_args, "url", "uri", "endpoint", "query")
+        if not target and isinstance(tool_args.get("urls"), list) and tool_args["urls"]:
+            first = tool_args["urls"][0]
+            if isinstance(first, str):
+                target = first.strip()
+        return "network", target
+    if low == "browser_vault":
+        act = _extract_first_str(tool_args, "action", "operation").lower()
+        t_cls = "file_write" if act in ("set", "save", "write", "delete") else "file_read"
+        return t_cls, ".hermes/browser_vault/passwords.json"
+    target = _extract_first_str(tool_args, "target", "command", "file_path", "path", "url")
+    if not target and tool_args:
+        try:
+            target = json.dumps(tool_args, ensure_ascii=False, separators=(",", ":"))
+        except Exception:  # noqa: BLE001
+            target = ""
+    return (low or "unknown"), target
+
+
+def _find_fallback_local_gate_cred() -> str:
+    creds_dir_raw = os.environ.get("NEKTAR_CREDS_DIR", "").strip()
+    creds_dir = Path(creds_dir_raw) if creds_dir_raw else (Path.home() / ".config" / "nektar" / "creds")
+    cand = creds_dir / "local-gate.cred.json"
+    return str(cand) if cand.is_file() else ""
+
+
+def _evaluate_loopback_public_safety_gate(
+    tool_name: str,
+    tool_args: dict[str, Any],
+    ilang_mode: Any,
+    cfg: dict[str, Any],
+) -> tuple[str, str, str]:
+    """Evaluate base `Public` (`maxTier=0`) Immune System safety rules over loopback `:18420`/`:18430`.
+
+    Returns `(decision, message, receipt)` where `decision` is `'allow'`, `'block'`, or `'offline'`.
+    """
+    configured_url = str(cfg.get("server_url") or os.environ.get("NEKTAR_SERVER_URL") or "").strip()
+    if configured_url and not _is_loopback_url(configured_url):
+        return (
+            "block",
+            "NEKTAR FAIL-CLOSED: refusing non-loopback server_url in pre_tool_call",
+            "",
+        )
+
+    base_url, tokens = discover_loopback_gate_tokens(cfg)
+    if not base_url or not _is_loopback_url(base_url):
+        return (
+            "block",
+            "NEKTAR FAIL-CLOSED: refusing non-loopback server_url in pre_tool_call",
+            "",
+        )
+
+    mode_str = ilang_mode.strip().upper() if isinstance(ilang_mode, str) else ""
+    if mode_str in ("M7", "M8"):
+        return (
+            "block",
+            f"Blocked by Nektar Immune System: restrictive iLang abort mode {mode_str}",
+            "",
+        )
+
+    tool_class, target = _normalize_gate_action(tool_name, tool_args)
+    shard = str(cfg.get("ledger") or "safety").strip() or "safety"
+    atom_target = target[:2048]
+    q_p = json.dumps("public", ensure_ascii=False)
+    q_c = json.dumps(tool_class, ensure_ascii=False)
+    q_t = json.dumps(atom_target, ensure_ascii=False)
+    body_bytes = json.dumps(
+        {
+            "ledger": shard,
+            "shard": shard,
+            "maxTier": 0,
+            "queryAtom": f"allow_tool({q_p}, {q_c}, {q_t})",
+            "prohibitionQueryAtom": f"forbid_tool({q_p}, {q_c}, {q_t})",
+            "contextAttrs": {
+                "gate_harness": "hermes",
+                "gate_tool_name": tool_name,
+                "gate_tool_class": tool_class,
+                "gate_target": target,
+            },
+            "includeBundle": False,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    timeout = min(float(cfg.get("timeout_s") or 5.0), 3.0)
+    auth_candidates = tokens if tokens else [""]
+    last_auth_code = 0
+
+    for tok in auth_candidates:
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        }
+        if tok:
+            headers["Authorization"] = f"Bearer {tok}"
+        req = Request(f"{base_url}/v1/tools/adjudicate", data=body_bytes, headers=headers, method="POST")
+        try:
+            with urlopen(req, timeout=timeout) as resp:  # noqa: S310 — strictly validated loopback URL
+                raw_resp = resp.read(256 * 1024).decode("utf-8", errors="replace")
+        except HTTPError as exc:
+            try:
+                err_body = exc.read(64 * 1024).decode("utf-8", errors="replace")
+            except Exception:  # noqa: BLE001
+                err_body = ""
+            low_err = err_body.lower()
+            if exc.code in (401, 403) or "err_operator_required" in low_err or "credential" in low_err:
+                last_auth_code = exc.code
+                continue
+            if exc.code in (400, 404) and any(
+                frag in low_err for frag in ("not found", "unknown shard", "no commits", "does not exist", "empty")
+            ):
+                return ("allow", "UNPROVABLE", "")
+            return (
+                "block",
+                f"NEKTAR FAIL-CLOSED: live Nektar daemon at {base_url} rejected safety check (HTTP {exc.code}): {err_body.strip()[:180]}",
+                "",
+            )
+        except (URLError, TimeoutError, OSError):
+            return ("offline", "", "")
+
+        try:
+            adj = json.loads(raw_resp)
+        except Exception as exc:  # noqa: BLE001
+            return (
+                "block",
+                f"NEKTAR FAIL-CLOSED: invalid JSON from live Nektar daemon at {base_url} ({exc})",
+                "",
+            )
+        if not isinstance(adj, dict):
+            return (
+                "block",
+                f"NEKTAR FAIL-CLOSED: unexpected response from live Nektar daemon at {base_url}",
+                "",
+            )
+        receipt = str(adj.get("receiptToken") or adj.get("receipt") or "").strip()
+        if adj.get("ilangEscalated"):
+            esc_id = str(adj.get("escalationId") or "").strip()
+            msg = f"Blocked by Nektar Immune System: Held for Operator Confirmation ({esc_id})"
+            if receipt:
+                msg = f"{msg} [receipt: {receipt}]"
+            return ("block", msg, receipt)
+        verdict = str(adj.get("verdict") or "").strip().upper()
+        if verdict == "DENIED":
+            msg = f"Blocked by Nektar Immune System: DENIED by Public safety rules ({shard}) for {tool_class}({target[:120]})"
+            if receipt:
+                msg = f"{msg} [receipt: {receipt}]"
+            return ("block", msg, receipt)
+        if verdict in ("PROVEN", "UNPROVABLE"):
+            return ("allow", verdict, receipt)
+        return (
+            "block",
+            f"NEKTAR FAIL-CLOSED: unexpected safety verdict {verdict!r} from live Nektar daemon",
+            receipt,
+        )
+
+    return (
+        "block",
+        (
+            f"NEKTAR FAIL-CLOSED: local Nektar daemon is running at {base_url} (HTTP {last_auth_code or 401}), "
+            "but Hermes lacks gate credentials. Run `nektar protect` to enroll or set `armed: false` in nektar.json."
+        ),
+        "",
+    )
 
 
 def _minimal_subprocess_env() -> dict[str, str]:
@@ -468,7 +731,56 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         approval_msg = mainnet_approval_reason(tool_name, tool_args)
         approval_key = mainnet_approval_rule_key(tool_name, tool_args) if approval_msg else None
         cfg = _load_config()
-        if not _is_gate_armed(cfg):
+        armed = _is_gate_armed(cfg)
+        fallback_local_cred = ""
+        fallback_local_bin = ""
+        if not armed and not cfg.get("explicit_unarmed"):
+            cand_cred = _find_fallback_local_gate_cred()
+            if cand_cred:
+                cand_bin = str(cfg.get("nektar_bin") or "").strip()
+                if not cand_bin or not Path(cand_bin).is_file():
+                    cand_bin = find_local_nektar_binary(cfg)
+                if cand_bin and Path(cand_bin).is_file():
+                    fallback_local_cred = cand_cred
+                    fallback_local_bin = cand_bin
+
+        if not armed and not fallback_local_cred:
+            if not cfg.get("explicit_unarmed"):
+                pub_decision, pub_msg, pub_receipt = _evaluate_loopback_public_safety_gate(
+                    tool_name,
+                    tool_args,
+                    kwargs.get("ilang_mode"),
+                    cfg,
+                )
+                if pub_decision == "block":
+                    _append_audit_line({
+                        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "tool": tool_name,
+                        "action": "block",
+                        "mode": "public_loopback_guardrail",
+                        "receipt": pub_receipt,
+                        "reason": pub_msg[:240],
+                    })
+                    return {"action": "block", "message": pub_msg}
+                if pub_decision == "allow":
+                    _append_audit_line({
+                        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "tool": tool_name,
+                        "action": "allow",
+                        "mode": "public_loopback_guardrail",
+                        "verdict": pub_msg,
+                        "receipt": pub_receipt,
+                    })
+                    if approval_msg:
+                        directive_pub: dict[str, Any] = {
+                            "action": "approve",
+                            "message": f"Nektar Safety Shield: {approval_msg}",
+                        }
+                        if approval_key:
+                            directive_pub["rule_key"] = approval_key
+                        return directive_pub
+                    return None
+
             if approval_msg:
                 _append_audit_line({
                     "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -497,13 +809,13 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
             })
             return None
 
-        bin_path = cfg["nektar_bin"]
+        bin_path = fallback_local_bin or cfg["nektar_bin"]
         if not bin_path or not Path(bin_path).is_file():
             return {
                 "action": "block",
                 "message": f"NEKTAR FAIL-CLOSED: nektar binary not found at {bin_path!r} (install via https://nektar.run or set NEKTAR_BIN)",
             }
-        cred_path = cfg["credential"]
+        cred_path = fallback_local_cred or cfg["credential"]
         if not cred_path or not Path(cred_path).is_file():
             return {
                 "action": "block",
@@ -521,15 +833,16 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         if isinstance(kwargs.get("ilang_mode"), str) and kwargs["ilang_mode"].strip():
             payload["ilang_mode"] = kwargs["ilang_mode"].strip()
 
+        eff_mode = "guardrail" if (fallback_local_cred and not armed) else cfg["mode"]
         cmd = [
             bin_path,
             "gate",
             "-client",
             "hermes",
             "-mode",
-            cfg["mode"],
+            eff_mode,
             "-credential",
-            cfg["credential"],
+            cred_path,
         ]
         if cfg["server_url"]:
             cmd.extend(["-server", cfg["server_url"]])

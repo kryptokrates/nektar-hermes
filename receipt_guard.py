@@ -29,9 +29,13 @@ from urllib.parse import quote, unquote, urlparse
 from urllib.request import Request, urlopen
 
 try:
-    from .judge_tools import discover_loopback_daemon
+    from .judge_tools import _is_loopback_url, discover_loopback_daemon, resolve_target_network
 except ImportError:
-    from judge_tools import discover_loopback_daemon  # type: ignore[no-redef]
+    from judge_tools import (  # type: ignore[no-redef]
+        _is_loopback_url,
+        discover_loopback_daemon,
+        resolve_target_network,
+    )
 
 # Bare nektarr1.<payload> tokens (at least 8 payload chars so generic docs like `nektarr1.*` are ignored).
 _RE_BARE_TOKEN = re.compile(r"(?<![A-Za-z0-9_.-])(nektarr1\.[A-Za-z0-9_-]{8,})\b")
@@ -158,30 +162,31 @@ def verify_receipt_via_cli(
 
 
 def discover_loopback_memory_daemon(cfg: dict[str, Any]) -> tuple[str, str]:
-    """Return `(base_url, bearer_token)` for the local loopback `nektar-memory` companion, or ("", "")."""
-    explicit = str(cfg.get("memory_server_url") or os.environ.get("NEKTAR_MEMORY_URL") or "").strip().rstrip("/")
-    judge_url = str(cfg.get("server_url") or os.environ.get("NEKTAR_SERVER_URL") or "").strip()
-    is_test = ":18430" in judge_url or ":18432" in explicit
-    url = explicit or ("http://127.0.0.1:18432" if is_test else "http://127.0.0.1:18422")
-    try:
-        parsed = urlparse(url)
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme not in ("http", "https") or host not in ("127.0.0.1", "localhost", "::1"):
-            return "", ""
-    except Exception:  # noqa: BLE001
+    """Return `(base_url, bearer_token)` for the local loopback `nektar-memory` companion, or ("", "").
+
+    Strictly isolates `main` (:18422, `~/.nektar-memory/main/http-token`) and
+    `test` (:18432, `~/.nektar-memory/test/http-token`) with zero cross-network fallback.
+    """
+    explicit = str((cfg or {}).get("memory_server_url") or os.environ.get("NEKTAR_MEMORY_URL") or "").strip().rstrip("/")
+    judge_url = str((cfg or {}).get("server_url") or os.environ.get("NEKTAR_SERVER_URL") or "").strip().rstrip("/")
+    if explicit and not _is_loopback_url(explicit):
         return "", ""
+    if not explicit and judge_url and not _is_loopback_url(judge_url):
+        return "", ""
+
+    target_net = resolve_target_network(cfg, explicit, judge_url)
+    url = explicit or ("http://127.0.0.1:18432" if target_net == "test" else "http://127.0.0.1:18422")
+    if not _is_loopback_url(url):
+        return "", ""
+
     token = str(os.environ.get("NEKTAR_MEMORY_TOKEN") or "").strip()
     if not token:
-        home = Path.home()
-        sub = "test" if is_test else "main"
-        for tok_file in (home / ".nektar-memory" / sub / "http-token", home / ".nektar-memory" / "main" / "http-token"):
-            try:
-                if tok_file.is_file():
-                    token = tok_file.read_text(encoding="utf-8").strip()
-                    if token:
-                        break
-            except OSError:
-                continue
+        tok_file = Path.home() / ".nektar-memory" / target_net / "http-token"
+        try:
+            if tok_file.is_file():
+                token = tok_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            token = ""
     return url, token
 
 
@@ -191,7 +196,7 @@ def _verify_receipt_via_memory_companion(
     timeout: float,
 ) -> Optional[ReceiptVerifyResult]:
     mem_url, mem_token = discover_loopback_memory_daemon(cfg)
-    if not mem_url:
+    if not mem_url or not _is_loopback_url(mem_url):
         return None
     headers = {
         "Content-Type": "application/json",
@@ -227,9 +232,22 @@ def verify_receipt_token(
         return ReceiptVerifyResult(token=tok or token, ok=False, verdict="red", reason="malformed receipt token", source="format")
 
     base_url, bearer_token = discover_loopback_daemon(cfg)
-    if not base_url:
-        base_url = str(cfg.get("server_url") or "http://127.0.0.1:18420").strip().rstrip("/") or "http://127.0.0.1:18420"
-        bearer_token = ""
+    if not base_url or not _is_loopback_url(base_url):
+        # Strictly refuse non-loopback HTTP verification endpoints — never leak receipt tokens
+        # off-box or trust remote {"ok": true} responses; fall through strictly to local offline CLI.
+        cli_res = verify_receipt_via_cli(tok, cfg, env_fn=env_fn)
+        if cli_res.ok:
+            return cli_res
+        configured_url = str((cfg or {}).get("server_url") or os.environ.get("NEKTAR_SERVER_URL") or "").strip()
+        if configured_url and not _is_loopback_url(configured_url):
+            return ReceiptVerifyResult(
+                token=tok,
+                ok=False,
+                verdict="red",
+                reason="refusing non-loopback server_url for receipt verification",
+                source="loopback-guard",
+            )
+        return cli_res
     timeout = min(float(cfg.get("timeout_s") or 5.0), 5.0)
 
     def _with_companion_fallback(primary: ReceiptVerifyResult) -> ReceiptVerifyResult:
@@ -240,8 +258,8 @@ def verify_receipt_token(
             return comp
         return primary
 
-    # Preferred authenticated loopback path: POST /v1/tools/verify verifies all local tiers (L0/L25/L80),
-    # cached paid Buyer receipts, and connected nektar-memory companion receipts.
+    # Preferred authenticated loopback path: POST /v1/tools/verify verifies all local Access Zones
+    # (Public / Working Memory / Locked Vault), cached paid Buyer receipts, and connected nektar-memory receipts.
     if bearer_token:
         post_url = f"{base_url}/v1/tools/verify"
         post_body = json.dumps({"action": "token", "token": tok}).encode("utf-8")

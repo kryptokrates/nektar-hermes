@@ -176,6 +176,46 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertIn("non-loopback", out["error"])
 
+    def test_cross_network_bearer_token_isolation_main_vs_test(self) -> None:
+        iso_home = Path(self.tmp.name) / "iso_home"
+        main_dir = iso_home / ".nektar" / "main"
+        test_dir = iso_home / ".nektar" / "test"
+        main_dir.mkdir(parents=True)
+        test_dir.mkdir(parents=True)
+        (main_dir / "http-token").write_text("mainnet-only-token", encoding="utf-8")
+        (iso_home / ".nektar" / "active-daemon.json").write_text(
+            json.dumps({"url": "http://127.0.0.1:18420", "network": "main", "authToken": "mainnet-active-token"}),
+            encoding="utf-8",
+        )
+
+        with (
+            mock.patch.object(Path, "home", return_value=iso_home),
+            mock.patch.dict(os.environ, {"NEKTAR_SERVER_URL": ""}, clear=False),
+        ):
+            # Targeting Testnet (:18430 or testnet=True) must NEVER load Mainnet tokens
+            url_t1, tok_t1 = JT.discover_loopback_daemon({"server_url": "http://127.0.0.1:18430"})
+            self.assertEqual(url_t1, "http://127.0.0.1:18430")
+            self.assertEqual(tok_t1, "")
+
+            url_t2, tok_t2 = JT.discover_loopback_daemon({"testnet": True})
+            self.assertEqual(url_t2, "http://127.0.0.1:18430")
+            self.assertEqual(tok_t2, "")
+
+            # Now populate Testnet token and remove Mainnet tokens: Mainnet (:18420) must NEVER load Testnet token
+            (test_dir / "http-token").write_text("testnet-only-token", encoding="utf-8")
+            (main_dir / "http-token").unlink()
+            (iso_home / ".nektar" / "active-daemon.json").write_text(
+                json.dumps({"url": "http://127.0.0.1:18430", "network": "test", "authToken": "testnet-active-token"}),
+                encoding="utf-8",
+            )
+            url_m, tok_m = JT.discover_loopback_daemon({"server_url": "http://127.0.0.1:18420"})
+            self.assertEqual(url_m, "http://127.0.0.1:18420")
+            self.assertEqual(tok_m, "")
+
+            url_t3, tok_t3 = JT.discover_loopback_daemon({"server_url": "http://127.0.0.1:18430"})
+            self.assertEqual(url_t3, "http://127.0.0.1:18430")
+            self.assertEqual(tok_t3, "testnet-active-token")
+
     def test_mainnet_paid_hub_and_anchor_calls_require_human_approval_even_when_unarmed(self) -> None:
         # 1. Paid Hub adjudication -> approve directive
         res_paid = MOD.on_pre_tool_call(

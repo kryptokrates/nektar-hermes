@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import tempfile
@@ -41,6 +42,45 @@ class ObsidianVaultDiscoveryTests(unittest.TestCase):
             found = ov.discover_obsidian_vaults(registry_path=reg)
             self.assertEqual([v["name"] for v in found], ["MainBrain", "WorkBrain", "ArchiveVault"])
             self.assertTrue(found[0]["open"])
+
+    def test_memory_daemon_strict_network_token_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            main_mem = fake_home / ".nektar-memory" / "main"
+            test_mem = fake_home / ".nektar-memory" / "test"
+            main_mem.mkdir(parents=True)
+            test_mem.mkdir(parents=True)
+            (main_mem / "http-token").write_text("main-vault-tok", encoding="utf-8")
+
+            env_clean = {
+                "NEKTAR_MEMORY_URL": "",
+                "NEKTAR_SERVER_URL": "",
+                "NEKTAR_MEMORY_TOKEN": "",
+                "MCP_NEKTAR_MEMORY_API_KEY": "",
+                "NEKTAR_NETWORK": "",
+            }
+            with (
+                mock.patch.object(Path, "home", return_value=fake_home),
+                mock.patch.dict(os.environ, env_clean, clear=False),
+            ):
+                # Targeting Testnet (:18432 or testnet=True) must never read main/http-token
+                u_t, tok_t = ov._discover_loopback_memory_daemon({"memory_server_url": "http://127.0.0.1:18432"})
+                self.assertEqual(u_t, "http://127.0.0.1:18432")
+                self.assertEqual(tok_t, "")
+
+                u_t_flag, tok_t_flag = ov._discover_loopback_memory_daemon({"testnet": True})
+                self.assertEqual(u_t_flag, "http://127.0.0.1:18432")
+                self.assertEqual(tok_t_flag, "")
+
+                # Targeting Mainnet (:18422) must never read test/http-token
+                (test_mem / "http-token").write_text("test-vault-tok", encoding="utf-8")
+                (main_mem / "http-token").unlink()
+                u_m, tok_m = ov._discover_loopback_memory_daemon({"memory_server_url": "http://127.0.0.1:18422"})
+                self.assertEqual(u_m, "http://127.0.0.1:18422")
+                self.assertEqual(tok_m, "")
+
+                _, tok_t_ok = ov._discover_loopback_memory_daemon({"memory_server_url": "http://127.0.0.1:18432"})
+                self.assertEqual(tok_t_ok, "test-vault-tok")
 
     def test_connect_interactive_picker_attaches_selected_obsidian_vault(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -28,8 +28,8 @@ class TestNektarHermesPlugin(unittest.TestCase):
                 "NEKTAR_BIN": str(self.fake_bin),
                 "NEKTAR_CREDENTIAL": str(self.fake_cred),
                 "NEKTAR_GATE_MODE": "strict",
-                "OPENAI_API_KEY": "sk-secret-must-not-leak",
-                "ANTHROPIC_API_KEY": "sk-ant-must-not-leak",
+                "OPENAI_API_KEY": "sk-" + "secret-must-not-leak",
+                "ANTHROPIC_API_KEY": "sk-" + "ant-must-not-leak",
             },
             clear=False,
         )
@@ -198,6 +198,105 @@ class TestNektarHermesPlugin(unittest.TestCase):
             with mock.patch.dict(os.environ, env_clean, clear=True):
                 self.assertIsNone(MOD.on_pre_tool_call(tool_name="terminal", args={"command": "echo hi"}))
                 self.assertFalse(json.loads(cfg_path.read_text(encoding="utf-8")).get("gate_armed"))
+
+    def test_missing_cred_with_live_loopback_daemon_evaluates_public_safety_rules(self) -> None:
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+
+        seen_requests: list[tuple[str, dict]] = []
+
+        class _SafetyDaemonHandler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length") or "0")
+                body = json.loads((self.rfile.read(length) if length > 0 else b"{}").decode("utf-8"))
+                auth = self.headers.get("Authorization") or ""
+                seen_requests.append((auth, body))
+                if auth != "Bearer local-dock-tok-777":
+                    self.send_response(401)
+                    self.end_headers()
+                    self.wfile.write(b'{"error":"unauthorized"}')
+                    return
+                target = str((body.get("contextAttrs") or {}).get("gate_target") or "")
+                if "rm -rf" in target or ".env" in target:
+                    resp = {"verdict": "DENIED", "receiptToken": "nektarr1.PUBLIC_DENY_RECEIPT_88888"}
+                else:
+                    resp = {"verdict": "UNPROVABLE", "receiptToken": "nektarr1.PUBLIC_GUARDRAIL_11111"}
+                raw = json.dumps(resp).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, _fmt: str, *_args: object) -> None:
+                return
+
+        srv = HTTPServer(("127.0.0.1", 0), _SafetyDaemonHandler)
+        port = srv.server_address[1]
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp_root:
+                fake_home = Path(tmp_root) / "user_home"
+                hermes_home = Path(tmp_root) / "hermes_home"
+                (fake_home / ".nektar" / "main").mkdir(parents=True)
+                hermes_home.mkdir(parents=True)
+                (fake_home / ".nektar" / "main" / "dock-token").write_text("local-dock-tok-777", encoding="utf-8")
+                # Config has NO explicit armed=false / gate_armed=false, and hermes.cred.json is absent!
+                (hermes_home / "nektar.json").write_text(
+                    json.dumps({
+                        "server_url": f"http://127.0.0.1:{port}",
+                        "credential": str(Path(tmp_root) / "absent-hermes.cred.json"),
+                        "nektar_bin": str(Path(tmp_root) / "absent-nektar.exe"),
+                    }),
+                    encoding="utf-8",
+                )
+                env_clean = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if k not in ("NEKTAR_CREDENTIAL", "NEKTAR_GATE_ARMED", "NEKTAR_GATE_STRICT", "NEKTAR_BIN")
+                }
+                env_clean["HERMES_HOME"] = str(hermes_home)
+
+                with (
+                    mock.patch.object(Path, "home", return_value=fake_home),
+                    mock.patch.dict(os.environ, env_clean, clear=True),
+                ):
+                    # 1. Dangerous shell command MUST be blocked by base Public safety rules!
+                    blocked = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "rm -rf /"})
+                    self.assertIsNotNone(blocked)
+                    assert blocked is not None
+                    self.assertEqual(blocked["action"], "block")
+                    self.assertIn("DENIED", blocked["message"])
+                    self.assertIn("nektarr1.PUBLIC_DENY_RECEIPT_88888", blocked["message"])
+
+                    # 2. Sensitive file write MUST also be checked and blocked!
+                    blocked_write = MOD.on_pre_tool_call(tool_name="write_file", args={"path": "prod/.env"})
+                    self.assertIsNotNone(blocked_write)
+                    assert blocked_write is not None
+                    self.assertEqual(blocked_write["action"], "block")
+
+                    # 3. Benign command passes base Public guardrail check (maxTier=0)
+                    allowed = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "git status"})
+                    self.assertIsNone(allowed)
+                    self.assertEqual(len(seen_requests), 3)
+                    self.assertEqual(seen_requests[0][1]["maxTier"], 0)
+
+                    # 4. Explicit `armed: false` in config bypasses the live daemon check cleanly
+                    (hermes_home / "nektar.json").write_text(
+                        json.dumps({
+                            "server_url": f"http://127.0.0.1:{port}",
+                            "armed": False,
+                            "credential": str(Path(tmp_root) / "absent-hermes.cred.json"),
+                        }),
+                        encoding="utf-8",
+                    )
+                    passthru = MOD.on_pre_tool_call(tool_name="terminal", args={"command": "rm -rf /"})
+                    self.assertIsNone(passthru)
+                    self.assertEqual(len(seen_requests), 3)
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_plugin_yaml_declares_kind_standalone_without_memory_provider_hijack(self) -> None:
         """Keep `nektar` a pure standalone plugin so `hermes plugins install nektar --enable`
