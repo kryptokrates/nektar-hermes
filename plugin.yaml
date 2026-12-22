@@ -1,5 +1,5 @@
 name: nektar
-version: 1.1.4
+version: 0.8.0
 kind: standalone
 manifest_version: 2
 description: "Shared verified memory, pre-tool Safety Shield, and offline receipts for Hermes Agent — powered by your local Nektar engine."

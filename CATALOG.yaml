@@ -4,10 +4,10 @@ name: nektar
 title: Nektar
 repo: https://github.com/kryptokrates/nektar-hermes
 sha: "<REPLACE_WITH_40_CHAR_COMMIT_SHA>"
-version: "0.1.0"
+version: "0.8.0"
 description: >-
-  Hard rules and offline-checkable receipts for your agent — powered by your local Nektar engine
-  (experimental v0.1.0). Write clear rules for budgets, safety limits, or private facts; before an
+  Shared Agent Brain & deterministic Immune System receipts for Hermes — powered by your local Nektar engine
+  (v0.8.0). Write clear rules for budgets, safety limits, or private facts; before an
   action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with a receipt anyone
   can check offline, never an AI guess. If the model ever invents a fake receipt or broken
   verification link, the outbound guard catches and strips it before you see it. Type `/nektar` for
@@ -15,9 +15,9 @@ description: >-
   Desktop, CLI, and messaging — including 0-sat end-to-end encrypted multi-device sync and
   zero-upload shareable browser proof links; five tools (nektar_assert_fact, nektar_commit_rule, nektar_adjudicate, nektar_verify,
   nektar_ledger) let your agent save facts, add rules, check decisions, verify receipts, and
-  optionally query rulebooks shared by others for tiny Bitcoin (BSV) micropayments while keeping
+  optionally query Live Oracles shared by creators for tiny Bitcoin (BSV) micropayments while keeping
   private rules hidden. Works cleanly alongside any Hermes memory provider.
-  Disclosure: experimental (v0.1.0); requires the local Nektar binary running on your machine. On
+  Disclosure: requires the local Nektar binary running on your machine. On
   the main network, paid queries to other people's rulebooks and direct blockchain timestamps spend
   real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is
   empty). Every call that can spend money, write to the blockchain, publish a rulebook, or rotate

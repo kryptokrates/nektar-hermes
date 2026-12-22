@@ -1,16 +1,16 @@
-# Nektar for Hermes Agent (`v0.1.0` — Experimental)
+# Nektar for Hermes Agent (`v1.1.4`)
 
-> **Experimental release (`v0.1.0`):** Nektar is in active experimentation mode. Every action that can spend money on Mainnet, timestamp on-chain, publish a rulebook, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
+> **Human approval on spend/chain actions:** Every action that can spend money on Mainnet, timestamp on-chain, publish a Live Oracle offer, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
 
-**Your encrypted AI Second Brain + deterministic rule shield** — powered by your local **[Nektar](https://nektar.run)** engine (works free at **0 sats**, zero Obsidian plugins needed).
+**One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.** Connects Hermes to your local **[Nektar](https://nektar.run)** Shared Brain & deterministic Immune System (works free at **0 sats**, zero Obsidian plugins needed).
 
-- **Single Source of Truth in Nektar:** Notes, `> [!LOCK]` encrypted secrets, Git branches/time-travel, and binding rules all live locally in Nektar — never duplicated across Hermes or Obsidian.
-- **Zero-Plugin Obsidian Integration:** Run `/nektar connect` to auto-discover your existing Obsidian vaults (`obsidian.json`). Notes sync 2-way in real time (`[[wikilinks]]`, graph, and `[!LOCKED]` stubs work natively), while active formal rules are mirrored automatically as a read-only view in `_nektar/ACTIVE_RULES.md`.
+- **Single Source of Truth in Nektar:** Notes, `> [!LOCK]` **Locked Vault** secrets, Git branches/time-travel, and Immune-System rules all live locally in Nektar — never duplicated across Hermes or Obsidian.
+- **Zero-Plugin Obsidian Integration:** Run `/nektar connect` to auto-discover your existing Obsidian vaults (`obsidian.json`). Notes move through fragment-first `ingest` / `materialize` (`[[wikilinks]]`, graph, and `[!LOCKED]` stubs work natively), while active formal rules are mirrored automatically as a read-only view in `_nektar/ACTIVE_RULES.md`.
 - **Smart-Hybrid Git & Hard Rules:** Everyday notes save straight to `main`; multi-note scenarios and cleanups run on isolated draft branches (`diff` → `merge`). Binding rules return **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** with offline-verifiable `nektarr1.*` receipts.
 
 ## What You Get (1 Single Plugin)
 
-One install (`hermes plugins install nektar --enable`) gives Hermes everything — no second plugin and no manual MCP setup:
+One install (`hermes plugins install kryptokrates/nektar-hermes --enable`) gives Hermes everything — no second plugin and no manual MCP setup:
 
 1. **`/nektar` Slash Command** (works across Desktop, CLI, TUI, Telegram, Discord, and Slack with zero LLM tokens):
    - Type `/nektar` for an interactive clickable menu, or run instant local subcommands: `/nektar connect` (starts Nektar, links Memory MCP & auto-discovers Obsidian vaults), `/nektar status`, `/nektar list`, `/nektar sync` (`pair`, `join`, `now`, `mode`, `revoke`), `/nektar hubs`, `/nektar show <name>`, `/nektar verify <nektarr1...>`, `/nektar share <nektarr1...>` (zero-upload offline browser proof link), `/nektar start`, `/nektar doctor`, `/nektar examples`.
@@ -37,7 +37,7 @@ One install (`hermes plugins install nektar --enable`) gives Hermes everything �
    ```
 2. **Install and enable the Hermes plugin:**
    ```bash
-   hermes plugins install nektar --enable
+   hermes plugins install kryptokrates/nektar-hermes --enable
    ```
 3. **Optional — turn on the strict `pre_tool_call` tool gate:**
    ```bash
@@ -57,11 +57,11 @@ One install (`hermes plugins install nektar --enable`) gives Hermes everything �
 
 ## What to Know Before You Install
 
-- **Experimental (`v0.1.0`) & real funds on Mainnet:** Paid queries to other people's rulebooks and direct on-chain timestamps on the `main` network spend real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is empty). Every action that can spend money, write to the blockchain, publish a rulebook, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
+- **Mainnet funds & safety:** Paid queries to other people's Live Oracles and direct on-chain timestamps on the `main` network spend real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is empty). Every action that can spend money, write to the blockchain, publish an offer, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
 - **Network traffic:** The plugin itself only talks to your own machine (`127.0.0.1` / `localhost`). The local `nektar` binary connects to `https://overlay.nektar.run` and `https://overlay2.nektar.run` for rulebook discovery and timestamps, and verifies `nektarr1.*` receipts, `.proof.html` Proof Cards, and `.zip` Brain-Packs 100% offline via local `/v1/verify`.
 - **Local processes & credentials:** Optionally invokes your local `nektar` binary for tool gating using a minimal environment that never includes your Hermes LLM API keys. Reads/writes only `~/.hermes/nektar.json`, `~/.hermes/state/nektar-gate.jsonl`, `~/.nektar/`, and `~/.config/nektar/creds/hermes.cred.json`. Never reads Hermes `auth.json` or `.env`.
 - **No self-updater, no telemetry:** Updates arrive only through Hermes plugin updates (`hermes plugins update nektar`). Optional Docker usage in `install.mjs` is pinned by exact `@sha256:` image digest (never `:latest`).
-- **Works with any memory provider:** Pure standalone plugin — never replaces built-in memory, `mem-forever`, or `nektar-memory`.
+- **Works with any memory provider:** Pure standalone plugin — works alongside built-in Hermes memory and connects to your local `nektar-memory` Shared Brain (`:18422`).
 
 ## Tests & Validation
 

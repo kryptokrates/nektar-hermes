@@ -203,7 +203,7 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
         f"- **Local rulebooks:** {len(shards)} *(run `/nektar list` to view)*",
     ]
     if companion.get("connected"):
-        comp_ver = str(companion.get("version") or "0.1.0")
+        comp_ver = str(companion.get("version") or "1.1.4")
         comp_url = str(companion.get("baseUrl") or "http://127.0.0.1:18422")
         judge_link = companion.get("judge") if isinstance(companion.get("judge"), dict) else {}
         bridge_note = " · Judge bridge OK" if judge_link.get("connected") else ""
@@ -220,7 +220,7 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
             bal_str += f" ({confirmed:,} confirmed)"
         lines.append(f"- **Wallet:** {bal_str}" + (f" · `{fund_addr}`" if fund_addr else ""))
     lines.append(f"- **Tool gate:** {gate_mode}")
-    lines.append(f"- **Local console:** {base_url}")
+    lines.append(f"- **Local daemon:** {base_url}")
     return "\n".join(lines)
 
 
@@ -422,7 +422,7 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
             f"**Receipt Verification: {badge}**\n"
             f"- **Token:** `{res.token}`\n"
             f"- **Reason:** {res.reason}\n"
-            f"- **Inspect locally:** http://127.0.0.1:18420/verify#{res.token}\n"
+            f"- **Inspect locally:** http://127.0.0.1:18420/v1/verify/{res.token}\n"
             f"- **Share offline:** run `/nektar share {res.token}` to export a standalone `.receipt.json` file\n"
             "_Note: Proofs show a record was committed, unaltered, and derivable from the locked rulebook — not that external facts are objectively true._"
         )
@@ -593,7 +593,7 @@ def _cmd_share(
         "**Standalone Offline Proof Bundle Exported (zero server upload):**\n"
         f"- **File:** `{out_path}` ({_fmt_bytes(len(formatted.encode('utf-8')))})\n"
         f"- **Verify 100% offline:** `nektar verify \"{out_path}\"`\n"
-        f"- **Inspect locally:** `{base_url}/verify#{tok}`\n\n"
+        f"- **Inspect locally:** `{base_url}/v1/verify/{tok}`\n\n"
         "*(Public/redacted proof only — Locked Vault secrets are never included.)*"
     )
 
@@ -604,10 +604,10 @@ def _cmd_start(cfg: dict[str, Any]) -> str:
         return "Refusing non-loopback `server_url`. Nektar only talks to local `127.0.0.1` / `localhost`."
     health = _parse_json_dict(call_nektar_get("/healthz", cfg, timeout_s=2.5))
     if health and health.get("ok") is True:
-        return f"**Nektar is already running** at `{base_url}` (`v{health.get('version', '0.1.0')}` · {health.get('network', 'main')})."
+        return f"**Nektar is already running** at `{base_url}` (`v{health.get('version', '1.1.4')}` · {health.get('network', 'main')})."
     ok, info = ensure_local_daemon_running(cfg, base_url, force=True, wait_s=8.0)
     if ok:
-        return f"**Nektar started cleanly!** Console: {base_url} (`{info}`). Run `/nektar status` to inspect."
+        return f"**Nektar started cleanly!** Local daemon: {base_url} (`{info}`). Run `/nektar status` to inspect."
     return f"Could not start Nektar automatically: {info}"
 
 
@@ -628,11 +628,11 @@ def _cmd_doctor(cfg: dict[str, Any]) -> str:
 
     lines = [
         f"**Nektar Doctor** (`{base_url}`)",
-        f"- **Immune System:** OK (`v{health.get('version', '0.1.0')}` · {health.get('network', 'main')})",
+        f"- **Immune System:** OK (`v{health.get('version', '1.1.4')}` · {health.get('network', 'main')})",
     ]
     if companion.get("connected"):
         lines.append(
-            f"- **Memory Companion:** OK (`v{companion.get('version', '0.1.0')}` · `{companion.get('baseUrl', 'http://127.0.0.1:18422')}`)"
+            f"- **Memory Companion:** OK (`v{companion.get('version', '1.1.4')}` · `{companion.get('baseUrl', 'http://127.0.0.1:18422')}`)"
         )
     else:
         lines.append("- **Memory Companion:** Offline *(optional — start `nektar-memory` then run `/nektar connect`)*")
@@ -640,7 +640,7 @@ def _cmd_doctor(cfg: dict[str, Any]) -> str:
         if bal > 0:
             lines.append(f"- **Wallet:** OK ({bal:,} sats ready for paid Hub experts & direct anchors)")
         else:
-            tip = f" — send even $0.10 BSV to `{fund_addr}` or connect BSV Desktop in Console" if fund_addr else ""
+            tip = f" — optional: `nektar wallet address --qr` ({fund_addr})" if fund_addr else ""
             lines.append(f"- **Wallet:** 0 sats *(local rules, free sponsored timestamps & sync work at 0 sats{tip})*")
     if sync_st.get("paired"):
         p2p = sync_st.get("p2p") if isinstance(sync_st.get("p2p"), dict) else {}
@@ -653,7 +653,7 @@ def _cmd_doctor(cfg: dict[str, Any]) -> str:
             lines.append(f"- **Multi-Device Sync:** Attention ({conflicts} conflict(s), notice: `{last_err or 'none'}`)")
     else:
         lines.append("- **Multi-Device Sync:** Not paired *(optional — run `/nektar sync pair` to link a 2nd laptop)*")
-    lines.append(f"- **Local Console:** {base_url}")
+    lines.append(f"- **Local daemon:** {base_url}")
     return "\n".join(lines)
 
 

@@ -329,7 +329,7 @@ def _enrich_insufficient_funds_error(raw: str, cfg: dict[str, Any]) -> str:
     parts = [f"Your Nektar wallet currently has {bal_sats if bal_sats is not None else 0} sats."]
     if fund_addr:
         parts.append(f"Send even $0.10 of BSV (~200,000 sats) to `{fund_addr}` to fund thousands of paid expert checks.")
-    parts.append(f"Or connect BSV Desktop in your local Nektar Console ({base_url or 'http://127.0.0.1:18420'} -> Settings -> Wallet). Local rules and multi-device sync are always 0 sats.")
+    parts.append(f"Or run `nektar wallet address --qr` / `nektar wallet sync` (local endpoint: {base_url or 'http://127.0.0.1:18420'}). Local rules, Shared Brain, and multi-device sync are always 0 sats.")
     obj["fundingHint"] = " ".join(parts)
     if fund_addr:
         obj["fundAddress"] = fund_addr
@@ -584,15 +584,15 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "assert_fact",
         "timeout_s": 20.0,
         "description": (
-            "Save structured facts into a local Nektar rulebook (for example budgets, limits, roles, "
-            "or private notes). Visibility levels: 0=always-active prohibitions, 25=normal facts, 80=private secrets. "
+            "Save structured facts into a local Nektar Law Book (for example budgets, limits, roles, "
+            "or private notes). Access Zones: 0=Public (base bans), 25=Working Memory, 80=Locked Vault. "
             "Batch multiple groups in one call via entries[]."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "ledger": {"type": "string", "description": "Rulebook name (default: default)"},
-                "tier": {"type": "integer", "description": "Visibility level: 0=hard bans, 25=normal, 80=private secret"},
+                "ledger": {"type": "string", "description": "Law Book name (default: default)"},
+                "tier": {"type": "integer", "description": "Access Zone: 0=Public (base bans), 25=Working Memory, 80=Locked Vault"},
                 "domain": {"type": "string", "description": "Optional topic group (default: general)"},
                 "atoms": {
                     "type": "array",
@@ -622,15 +622,15 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "commit_rule",
         "timeout_s": 20.0,
         "description": (
-            "Add deterministic yes/no rules and hard bans to a local Nektar rulebook. "
-            "Hard bans (forbid*/prohibit*/verboten*/revoked) must be saved at level 0 so higher levels can never override them."
+            "Add deterministic yes/no rules and hard bans to a local Nektar Law Book. "
+            "Hard bans (forbid*/prohibit*/verboten*/revoked) must be saved in the Public zone (tier 0) so higher zones can never override them."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "ledger": {"type": "string", "description": "Rulebook name"},
+                "ledger": {"type": "string", "description": "Law Book name"},
                 "kind": {"type": "string", "description": 'Always use "rules" (default). Only use "policy" if explicitly asked.'},
-                "tier": {"type": "integer", "description": "Visibility level (0..100; hard bans must be 0)"},
+                "tier": {"type": "integer", "description": "Access Zone (0=Public bans, 25=Working Memory, 80=Locked Vault)"},
                 "domain": {"type": "string", "description": "Optional topic group"},
                 "rules": {
                     "type": "array",
@@ -754,7 +754,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "title": {"type": "string", "description": "Offer title"},
                 "summary": {"type": "string", "description": "Offer summary"},
                 "tunnel": {"type": "boolean", "description": "Expose offer via Hub relay (no open port required)"},
-                "maxPublicTier": {"type": "integer", "description": "Highest visibility level exposed on Hub (default: 25)"},
+                "maxPublicTier": {"type": "integer", "description": "Highest Access Zone exposed on Hub (default: 0 = Public; Working Memory=25)"},
                 "verdictPriceSats": {"type": "integer", "description": "Satoshis charged per paid check"},
                 "factEntries": {"type": "array", "items": {"type": "object"}, "description": "For deploy_rulebook: fact groups"},
                 "ruleEntries": {"type": "array", "items": {"type": "object"}, "description": "For deploy_rulebook: rule groups"},

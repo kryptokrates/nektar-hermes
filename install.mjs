@@ -1,9 +1,9 @@
-// nektar-hermes v0.1.0 (experimental) optional standalone helper — creates starter
+// nektar-hermes v1.1.4 optional standalone helper — creates starter
 // ~/.hermes/nektar.json and optionally registers a local `nektar` binary (or digest-pinned OCI
 // image, never a mutable tag) as an MCP server for non-plugin workflows.
 //
-// Preferred single-plugin Hermes install (registers all 5 tools + hooks + MemoryProvider):
-//   hermes plugins install nektar --enable
+// Preferred single-plugin Hermes install (registers all 5 tools + hooks):
+//   hermes plugins install kryptokrates/nektar-hermes --enable
 //
 // Standalone usage: node install.mjs [path-to-nektar-bin]
 import { spawnSync } from 'node:child_process'
@@ -71,7 +71,7 @@ if (!existsSync(cfgPath)) {
 }
 
 console.log('\nNext steps:')
-console.log('  1. Recommended: set trust: untrusted for mcp_servers.nektar (or install the portable nektar-mcp plugin).')
+console.log('  1. Recommended: set trust: untrusted for mcp_servers.nektar (or install the plugin: hermes plugins install kryptokrates/nektar-hermes --enable).')
 console.log('  2. Optional — arm the pre_tool_call hard lock (passport stored outside any workspace):')
 console.log('       nektar agent keygen -out ~/.config/nektar/creds/hermes.identity.json')
 console.log('       nektar agent grant -identity ~/.config/nektar/creds/hermes.identity.json -shard default -out ~/.config/nektar/creds/hermes.cred.json')

@@ -177,7 +177,7 @@ def _format_compact_schema(shard: str, max_tier: int, data: dict[str, Any]) -> s
     if preds:
         lines.append("Predicates: " + ", ".join(preds))
     if prohibs:
-        lines.append("Prohibitions (L0): " + ", ".join(prohibs))
+        lines.append("Prohibitions (Public): " + ", ".join(prohibs))
     if req_inputs:
         lines.append("Required queryFacts: " + ", ".join(req_inputs))
     if isinstance(rules_by_tier, dict):
@@ -187,7 +187,8 @@ def _format_compact_schema(shard: str, max_tier: int, data: dict[str, Any]) -> s
                 continue  # defense-in-depth: never render rules above maxTier
             clauses = rules_by_tier.get(t_key) or []
             if clauses:
-                lines.append(f"Rules(L{t_key}): " + " | ".join(str(c) for c in clauses[:12]))
+                zone = "Public" if t_int == 0 else ("Working Memory" if t_int <= 25 else "Locked Vault")
+                lines.append(f"Rules({zone}): " + " | ".join(str(c) for c in clauses[:12]))
     if samples:
         lines.append("Sample facts: " + "; ".join(samples))
     lines.append(
