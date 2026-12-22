@@ -1,12 +1,10 @@
 """Native Hermes tool registrations for the local Nektar Immune System daemon.
 
-Exposes the 5 Glass Wall Immune System tools directly via `ctx.register_tool(...)` so users install
+Exposes the 3 Brain-first Immune System tools directly via `ctx.register_tool(...)` so users install
 a single Hermes plugin (`nektar`) with zero manual MCP wiring:
-  - nektar_assert_fact
-  - nektar_commit_rule
+  - nektar_rules
   - nektar_adjudicate
   - nektar_verify
-  - nektar_ledger
 
 Security invariants:
 1. Strict loopback-only transport: refuses any non-loopback `server_url` (never sends tool calls
@@ -42,11 +40,9 @@ _PAID_OR_CHAIN_LEDGER_ACTIONS = frozenset({
 })
 
 NEKTAR_TOOL_NAMES: tuple[str, ...] = (
-    "nektar_assert_fact",
-    "nektar_commit_rule",
+    "nektar_rules",
     "nektar_adjudicate",
     "nektar_verify",
-    "nektar_ledger",
 )
 
 
@@ -236,30 +232,17 @@ def mainnet_approval_reason(tool_name: str, tool_args: dict[str, Any]) -> Option
             )
         return None
 
-    if low in ("nektar_assert_fact", "assert_fact", "mcp__nektar__assert_fact"):
+    if low in ("nektar_rules", "rules", "mcp__nektar__rules"):
+        action = str(args.get("action") or "").strip().lower()
+        ledger = str(args.get("ledger") or "default")
         if args.get("anchor") is True:
-            ledger = str(args.get("ledger") or "default")
             return (
                 f"Anchor Nektar Law Book '{ledger}' on BSV. "
                 "Direct on-chain anchoring spends real BSV satoshis on the main network when funded."
             )
-        return None
-
-    if low in ("nektar_commit_rule", "commit_rule", "mcp__nektar__commit_rule"):
-        if args.get("anchor") is True:
-            ledger = str(args.get("ledger") or "default")
-            return (
-                f"Anchor Nektar Law Book rules '{ledger}' on BSV. "
-                "Direct on-chain anchoring spends real BSV satoshis on the main network when funded."
-            )
-        return None
-
-    if low in ("nektar_ledger", "ledger", "mcp__nektar__ledger"):
-        action = str(args.get("action") or "").strip().lower()
-        ledger = str(args.get("ledger") or "default")
         if action in _PAID_OR_CHAIN_LEDGER_ACTIONS:
             return (
-                f"Nektar ledger action '{action}' on '{ledger}'. "
+                f"Nektar rules action '{action}' on '{ledger}'. "
                 "On the main network this anchors on BSV, mutates public Hub offers, or rotates keys."
             )
         if action == "deploy_rulebook" and (args.get("anchorAfter") is True or args.get("publishOffer") is True):
@@ -284,18 +267,15 @@ def mainnet_approval_rule_key(tool_name: str, tool_args: dict[str, Any]) -> Opti
         if hub_url:
             return f"nektar:paid:{hub_url}"
         return None
-    if low in ("nektar_assert_fact", "assert_fact", "mcp__nektar__assert_fact", "nektar_commit_rule", "commit_rule", "mcp__nektar__commit_rule"):
-        if args.get("anchor") is True:
-            ledger = str(args.get("ledger") or "default").strip().lower()
-            return f"nektar:anchor:{ledger}"
-        return None
-    if low in ("nektar_ledger", "ledger", "mcp__nektar__ledger"):
+    if low in ("nektar_rules", "rules", "mcp__nektar__rules"):
         action = str(args.get("action") or "").strip().lower()
         ledger = str(args.get("ledger") or "default").strip().lower()
+        if args.get("anchor") is True:
+            return f"nektar:anchor:{ledger}"
         if action in _PAID_OR_CHAIN_LEDGER_ACTIONS:
-            return f"nektar:ledger:{action}:{ledger}"
+            return f"nektar:rules:{action}:{ledger}"
         if action == "deploy_rulebook" and (args.get("anchorAfter") is True or args.get("publishOffer") is True):
-            return f"nektar:ledger:deploy_rulebook:{ledger}"
+            return f"nektar:rules:deploy_rulebook:{ledger}"
     return None
 
 
@@ -562,8 +542,10 @@ def _resolve_offer_hub_url(offer_id: str, cfg: dict[str, Any]) -> str:
     return ""
 
 
-def _handle_nektar_ledger(args: dict[str, Any], cfg: dict[str, Any], timeout_s: float) -> str:
+def _handle_nektar_rules(args: dict[str, Any], cfg: dict[str, Any], timeout_s: float) -> str:
     action = str((args or {}).get("action") or "").strip().lower()
+    if not action and not (args or {}).get("atoms") and not (args or {}).get("rules") and not (args or {}).get("entries"):
+        action = "list"
     if action == "list":
         raw = call_nektar_get("/v1/lawbooks", cfg, timeout_s=min(timeout_s, 15.0))
         try:
@@ -619,7 +601,7 @@ def _handle_nektar_ledger(args: dict[str, Any], cfg: dict[str, Any], timeout_s: 
             return json.dumps(data, ensure_ascii=False)
         return raw
 
-    return call_nektar_tool("ledger", args, cfg, timeout_s=timeout_s)
+    return call_nektar_tool("rules", args, cfg, timeout_s=timeout_s)
 
 
 def call_nektar_tool(
@@ -677,81 +659,64 @@ def call_nektar_tool(
 
 TOOL_SPECS: list[dict[str, Any]] = [
     {
-        "name": "nektar_assert_fact",
-        "endpoint": "assert_fact",
-        "timeout_s": 20.0,
+        "name": "nektar_rules",
+        "endpoint": "rules",
+        "timeout_s": 45.0,
         "description": (
-            "Save structured facts into a local Nektar Law Book (for example budgets, limits, roles, "
-            "or private notes). Access Zones: 0=Public (base bans), 25=Working Memory, 80=Locked Vault. "
-            "Batch multiple groups in one call via entries[]."
+            "List and inspect local Nektar Immune System Law Books (action=list|schema|state|transitions|export_zip), "
+            "or save structured facts and deterministic rules (action=add_facts|add_rules) across plain-English Access Zones: "
+            'zone="public" (shareable & base bans), zone="working_memory" (private across local agents), or zone="locked_vault".'
         ),
         "parameters": {
             "type": "object",
             "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["list", "status", "schema", "state", "transitions", "add_facts", "add_rules", "export_zip", "discover_offers"],
+                    "description": "Law Book operation (default: list, or add_facts/add_rules when atoms/rules are provided)",
+                },
                 "ledger": {"type": "string", "description": "Law Book name (default: default)"},
-                "tier": {"type": "integer", "description": "Access Zone: 0=Public (base bans), 25=Working Memory, 80=Locked Vault"},
-                "domain": {"type": "string", "description": "Optional topic group (default: general)"},
+                "zone": {
+                    "type": "string",
+                    "enum": ["public", "working_memory", "locked_vault"],
+                    "description": "Access Zone for add_facts or add_rules (base bans always live in public)",
+                },
+                "maxZone": {
+                    "type": "string",
+                    "enum": ["public", "working_memory", "locked_vault"],
+                    "description": "Access Zone ceiling for schema or state (working_memory hides Locked Vault secrets)",
+                },
+                "domain": {"type": "string", "description": "Optional topic group"},
                 "atoms": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": 'Ground facts WITHOUT trailing dot, e.g. ["max_budget(\\"urlaub\\", 150)", "banned(\\"casino\\")"]',
+                    "description": 'Ground facts WITHOUT trailing dot for action=add_facts, e.g. ["max_budget(\\"urlaub\\", 150)"]',
                 },
-                "annotation": {"type": "string", "description": "Optional display note"},
-                "entries": {
-                    "type": "array",
-                    "description": "Batch multiple Access Zone fact groups in 1 call",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "tier": {"type": "integer"},
-                            "domain": {"type": "string"},
-                            "atoms": {"type": "array", "items": {"type": "string"}},
-                            "annotation": {"type": "string"},
-                        },
-                    },
-                },
-                "anchor": {"type": "boolean", "description": "Anchor immediately on BSV (asks user approval)"},
-            },
-        },
-    },
-    {
-        "name": "nektar_commit_rule",
-        "endpoint": "commit_rule",
-        "timeout_s": 20.0,
-        "description": (
-            "Add deterministic yes/no rules and hard bans to a local Nektar Law Book. "
-            "Hard bans (forbid*/prohibit*/verboten*/revoked) must be saved in the Public zone (tier 0) so higher zones can never override them."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "ledger": {"type": "string", "description": "Law Book name"},
-                "kind": {"type": "string", "description": 'Always use "rules" (default). Only use "policy" if explicitly asked.'},
-                "tier": {"type": "integer", "description": "Access Zone (0=Public bans, 25=Working Memory, 80=Locked Vault)"},
-                "domain": {"type": "string", "description": "Optional topic group"},
                 "rules": {
                     "type": "array",
                     "items": {"type": "string"},
                     "description": (
-                        'Clauses ending with a dot ".", UPPERCASE vars, :le/:lt/:ge/:gt (never <=), !negation (never not). '
-                        'Example: ["forbid_spend(Cat) :- input_category(Cat), banned(Cat).", '
-                        '"allow_spend(Amt, Cat) :- input_amount(Amt), input_category(Cat), max_budget(\\"urlaub\\", Max), :le(Amt, Max), !banned(Cat)."]'
+                        'Clauses ending with "." for action=add_rules, UPPERCASE vars, :le/:lt/:ge/:gt, !negation. '
+                        'Base bans (forbid_*/prohibit_*) must use zone="public".'
                     ),
                 },
+                "annotation": {"type": "string"},
                 "entries": {
                     "type": "array",
-                    "description": "Batch multiple Access Zone rule groups in 1 call",
+                    "description": "Batch multiple zone fact or rule groups in 1 call",
                     "items": {
                         "type": "object",
                         "properties": {
-                            "kind": {"type": "string"},
-                            "tier": {"type": "integer"},
+                            "zone": {"type": "string", "enum": ["public", "working_memory", "locked_vault"]},
                             "domain": {"type": "string"},
+                            "atoms": {"type": "array", "items": {"type": "string"}},
                             "rules": {"type": "array", "items": {"type": "string"}},
+                            "annotation": {"type": "string"},
                         },
                     },
                 },
-                "anchor": {"type": "boolean", "description": "Anchor immediately on BSV (asks user approval)"},
+                "includeRules": {"type": "boolean"},
+                "includeTransitions": {"type": "boolean"},
             },
         },
     },
@@ -760,25 +725,24 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "adjudicate",
         "timeout_s": 45.0,
         "description": (
-            "Check one or up to 32 questions against a Nektar rulebook and return a strict PROVEN, DENIED, or "
-            "UNPROVABLE answer with an offline-checkable receiptToken and verifyUrl. Supports batching via queries[], "
-            "temporary per-check facts (input_*/req_*/case_*), privacy caps (maxTier), time-travel replay (atAnchor), "
-            "and optional paid queries to rulebooks shared by others (hubUrl + offerId + maxPriceSats; asks user approval)."
+            "Check 1..32 questions against a Nektar Law Book returning strictly PROVEN, DENIED, or UNPROVABLE "
+            "with an offline-verifiable receiptToken and verifyUrl. Supports queries[] batching, temporary per-check "
+            "queryFacts (input_*/req_*/case_*), prohibitionQueryAtom, and maxZone caps."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "ledger": {"type": "string", "description": "Rulebook name"},
-                "queryAtom": {"type": "string", "description": 'Concrete ground query WITHOUT variables and WITHOUT trailing dot, e.g. "allow_spend(60, \\"essen\\")" (omit when using queries[])'},
-                "prohibitionQueryAtom": {"type": "string", "description": 'Optional concrete ground ban check producing DENIED, e.g. "forbid_spend(\\"casino\\")"'},
+                "ledger": {"type": "string", "description": "Law Book name"},
+                "queryAtom": {"type": "string", "description": 'Ground query WITHOUT variables or trailing dot (omit when using queries[])'},
+                "prohibitionQueryAtom": {"type": "string", "description": "Optional ground ban check returning DENIED when triggered"},
                 "queryFacts": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": 'Temporary input_*/req_*/case_* ground facts WITHOUT trailing dot for this check only, e.g. ["input_amount(60)", "input_category(\\"essen\\")"]',
+                    "description": "Temporary input_*/req_*/case_* ground facts for this check only",
                 },
                 "queries": {
                     "type": "array",
-                    "description": "Batch 1..32 checks against the same rulebook in ONE call",
+                    "description": "Batch 1..32 checks against the same Law Book in ONE call",
                     "items": {
                         "type": "object",
                         "required": ["queryAtom"],
@@ -789,13 +753,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
                         },
                     },
                 },
-                "maxTier": {"type": "integer", "description": "Privacy ceiling (e.g. 25 = Working Memory; hides Locked Vault secrets)"},
-                "atAnchor": {"type": "integer", "description": "Past timestamp batch N for time-travel replay"},
-                "hubUrl": {"type": "string", "description": "External Hub URL hosting a shared rulebook"},
-                "offerId": {"type": "string", "description": "Shared rulebook offer ID"},
-                "maxPriceSats": {"type": "integer", "description": "Max satoshis willing to pay (default: 100)"},
-                "keyRing": {"type": "object", "description": "Optional explicit access bundle JSON"},
-                "includeBundle": {"type": "boolean", "description": "Include full offline proof JSON (omit for normal checks)"},
+                "maxZone": {"type": "string", "enum": ["public", "working_memory", "locked_vault"]},
+                "atAnchor": {"type": "integer", "description": "Past timestamp batch N for replay"},
+                "keyRing": {"type": "object", "description": "Optional scoped Handoff Key JSON"},
             },
         },
     },
@@ -804,59 +764,19 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "verify",
         "timeout_s": 20.0,
         "description": (
-            "Verify one or more nektarr1.* receipt tokens, standalone .receipt.json proof files, "
-            "or offline signed .zip rulebook snapshots."
+            "Verify single or batched nektarr1.* / nektarp1.* receipt tokens (across Shared Brain spaces and Law Books), "
+            "PR proof markdown blocks, standalone .receipt.json files, or offline signed .zip snapshots."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "description": "token|bundle|lawbook|instance_dag (auto-detected)"},
-                "token": {"type": "string", "description": "Single nektarr1.* receipt token"},
-                "tokens": {"type": "array", "items": {"type": "string"}, "description": "Batch up to 32 nektarr1.* tokens"},
+                "action": {"type": "string", "enum": ["token", "pr_proof", "bundle", "lawbook", "instance_dag"]},
+                "token": {"type": "string", "description": "Single nektarr1.* or nektarp1.* receipt token"},
+                "tokens": {"type": "array", "items": {"type": "string"}, "description": "Batch up to 32 tokens"},
+                "markdown": {"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* tokens"},
                 "bundle": {"type": "object", "description": "Standalone .receipt.json AuditBundle"},
-                "lawBookZipBase64": {"type": "string", "description": "Base64 signed .zip Law Book archive"},
-                "lawBookZipPath": {"type": "string", "description": "Local file path to signed .zip Law Book archive"},
-                "queryAtom": {"type": "string", "description": "Optional queryAtom for offline .zip UNPROVABLE replay"},
-            },
-        },
-    },
-    {
-        "name": "nektar_ledger",
-        "endpoint": "ledger",
-        "timeout_s": 45.0,
-        "description": (
-            "List saved local rulebooks (action=list), inspect a rulebook's rules/history, discover public expert "
-            "rulebooks on Nektar Hubs (action=discover_offers — no hubUrl needed), export offline .zip backups, "
-            "timestamp changes on-chain, publish/revoke your own rulebook offer, or deploy a full rulebook in one call."
-        ),
-        "parameters": {
-            "type": "object",
-            "required": ["action"],
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "description": (
-                        "list|discover_offers|schema|state|transitions|anchor|export_zip|rotate_epoch|publish_offer|"
-                        "offer_manifest|revoke_offer|deploy_rulebook|instance_dag "
-                        "(use list to see all local rulebooks; discover_offers with NO hubUrl searches default public Hubs automatically)"
-                    ),
-                },
-                "ledger": {"type": "string", "description": "Rulebook name"},
-                "maxTier": {"type": "integer", "description": "For action=schema: privacy ceiling (e.g. 25 = Working Memory; hides Locked Vault secrets)"},
-                "includeRules": {"type": "boolean", "description": "For action=state: include visible rules"},
-                "includeTransitions": {"type": "boolean", "description": "For action=state|anchor: include decision history"},
-                "async": {"type": "boolean", "description": "For action=anchor|deploy_rulebook: timestamp in background"},
-                "hubUrl": {"type": "string", "description": "Hub URL for offer/deploy actions"},
-                "offerId": {"type": "string", "description": "Offer ID for publish/manifest/revoke"},
-                "title": {"type": "string", "description": "Offer title"},
-                "summary": {"type": "string", "description": "Offer summary"},
-                "tunnel": {"type": "boolean", "description": "Expose offer via Hub relay (no open port required)"},
-                "maxPublicTier": {"type": "integer", "description": "Highest Access Zone exposed on Hub (default: 0 = Public; Working Memory=25)"},
-                "verdictPriceSats": {"type": "integer", "description": "Satoshis charged per paid check"},
-                "factEntries": {"type": "array", "items": {"type": "object"}, "description": "For deploy_rulebook: fact groups"},
-                "ruleEntries": {"type": "array", "items": {"type": "object"}, "description": "For deploy_rulebook: rule groups"},
-                "publishOffer": {"type": "boolean", "description": "For deploy_rulebook: also publish Hub offer"},
-                "anchorAfter": {"type": "boolean", "description": "For deploy_rulebook: timestamp on-chain after saving"},
+                "zipBase64": {"type": "string", "description": "Base64 signed .zip Law Book archive"},
+                "queryAtom": {"type": "string", "description": "Optional queryAtom for offline .zip replay"},
             },
         },
     },
@@ -892,7 +812,7 @@ def register_nektar_tools(
     ctx: Any,
     load_config_fn: Callable[[], dict[str, Any]],
 ) -> int:
-    """Register all 5 native Nektar Immune System tools on Hermes `PluginContext`."""
+    """Register all 3 native Nektar Immune System tools on Hermes `PluginContext`."""
     if not hasattr(ctx, "register_tool"):
         return 0
     count = 0
@@ -907,19 +827,19 @@ def register_nektar_tools(
                     merged.update(args)
                 merged.update(kwargs)
                 cfg = load_config_fn()
-                if ep == "ledger":
-                    res_led = _handle_nektar_ledger(merged, cfg, t_s)
+                if ep == "rules":
+                    res_rules = _handle_nektar_rules(merged, cfg, t_s)
                     act = str(merged.get("action") or "").strip().lower()
-                    if act in ("setup_rulebook", "import_zip", "rotate_epoch", "set_domains"):
+                    if act in ("add_facts", "add_rules", "deploy_rulebook", "setup_rulebook", "import_zip", "rotate_epoch", "set_domains") or (
+                        not act and (merged.get("atoms") or merged.get("rules") or merged.get("entries"))
+                    ):
                         _best_effort_refresh_vault_mirrors(cfg)
-                    return res_led
+                    return res_rules
                 if ep == "adjudicate" and merged.get("offerId") and not str(merged.get("hubUrl") or "").strip():
                     resolved_hub = _resolve_offer_hub_url(str(merged.get("offerId") or ""), cfg)
                     if resolved_hub:
                         merged["hubUrl"] = resolved_hub
                 res = call_nektar_tool(ep, merged, cfg, timeout_s=t_s)
-                if ep in ("assert_fact", "commit_rule"):
-                    _best_effort_refresh_vault_mirrors(cfg)
                 if ep == "adjudicate" and (merged.get("offerId") or merged.get("hubUrl")):
                     res = _enrich_insufficient_funds_error(res, cfg)
                 return res

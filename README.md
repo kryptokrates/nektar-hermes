@@ -14,12 +14,10 @@ One install (`hermes plugins install kryptokrates/nektar-hermes --enable`) gives
 
 1. **`/nektar` Slash Command** (works across Desktop, CLI, TUI, Telegram, Discord, and Slack with zero LLM tokens):
    - Type `/nektar` for an interactive clickable menu, or run instant local subcommands: `/nektar connect` (starts Nektar, links Memory MCP & auto-discovers Obsidian vaults), `/nektar status`, `/nektar list`, `/nektar sync` (`pair`, `join`, `now`, `mode`, `revoke`), `/nektar hubs`, `/nektar show <name>`, `/nektar verify <nektarr1...>`, `/nektar share <nektarr1...>` (zero-upload offline browser proof link), `/nektar start`, `/nektar doctor`, `/nektar examples`.
-2. **5 Built-in Tools** (talk only to your local `nektar` daemon on `127.0.0.1`):
-   - `nektar_assert_fact` — save structured facts (budgets, roles, limits, or private notes).
-   - `nektar_commit_rule` — add strict yes/no rules and hard prohibitions that higher layers can never bypass.
-   - `nektar_adjudicate` — check one or up to 32 questions at once (`PROVEN` / `DENIED` / `UNPROVABLE`), replay past decisions, or query rulebooks shared by others for tiny Bitcoin (BSV) micropayments.
-   - `nektar_verify` — verify any `nektarr1.*` receipt token, `.receipt.json` file, or offline `.zip` rulebook snapshot.
-   - `nektar_ledger` — list or inspect rulebooks, discover public offers, export `.zip` snapshots, or timestamp changes on-chain.
+2. **3 Built-in Immune System Tools** (talk only to your local `nektar` daemon on `127.0.0.1`, paired with the 6 Shared Brain MCP tools `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`):
+   - `nektar_rules` — list or inspect rulebooks, save structured facts and deterministic rules across `public` / `working_memory` zones, or export scoped `.zip` snapshots.
+   - `nektar_adjudicate` — check 1..32 questions at once (`PROVEN` / `DENIED` / `UNPROVABLE`) with offline-verifiable receipts.
+   - `nektar_verify` — verify any `nektarr1.*` receipt token, PR proof Markdown block, `.receipt.json` file, or offline `.zip` rulebook snapshot.
 3. **Human Approval Before Spending:**
    - Any call that pays for an external rulebook, timestamps directly on Bitcoin (BSV), publishes/revokes an offer, or rotates keys asks for your approval first (and fails closed in unattended or cron runs).
    - Optionally arm the strict `pre_tool_call` gate so every tool call is checked against your rules before it runs.

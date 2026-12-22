@@ -142,18 +142,16 @@ class ObsidianVaultDiscoveryTests(unittest.TestCase):
 
         with (
             mock.patch.object(jt, "call_nektar_tool", return_value='{"ok":true}'),
-            mock.patch.object(jt, "_handle_nektar_ledger", return_value='{"ok":true}'),
+            mock.patch.object(jt, "_handle_nektar_rules", return_value='{"ok":true}'),
             mock.patch.object(ov, "refresh_vault_rule_mirrors", return_value=True) as refresh_mock,
         ):
-            rule_fn = ctx.handlers["nektar_commit_rule"]
-            fact_fn = ctx.handlers["nektar_assert_fact"]
+            rules_fn = ctx.handlers["nektar_rules"]
             adj_fn = ctx.handlers["nektar_adjudicate"]
-            led_fn = ctx.handlers["nektar_ledger"]
 
-            rule_fn({"shard": "finanzen", "kind": "rules", "rules": ['allow(X) :- ok(X).']})  # type: ignore[operator]
-            fact_fn({"shard": "finanzen", "atoms": ['ok("yes")']})  # type: ignore[operator]
-            led_fn({"action": "setup_rulebook", "shard": "finanzen"})  # type: ignore[operator]
-            led_fn({"action": "list"})  # type: ignore[operator]
+            rules_fn({"action": "add_rules", "shard": "finanzen", "rules": ['allow(X) :- ok(X).']})  # type: ignore[operator]
+            rules_fn({"action": "add_facts", "shard": "finanzen", "atoms": ['ok("yes")']})  # type: ignore[operator]
+            rules_fn({"action": "setup_rulebook", "shard": "finanzen"})  # type: ignore[operator]
+            rules_fn({"action": "list"})  # type: ignore[operator]
             adj_fn({"shard": "finanzen", "queryAtom": 'allow("yes")'})  # type: ignore[operator]
 
             self.assertEqual(refresh_mock.call_count, 3)

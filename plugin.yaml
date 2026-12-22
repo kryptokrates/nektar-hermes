@@ -9,11 +9,9 @@ homepage: https://nektar.run
 requires_hermes: ">=0.23.0"
 tags: [safety, memory, rules, receipts, proof-card, bitcoin]
 provides_tools:
-  - nektar_assert_fact
-  - nektar_commit_rule
+  - nektar_rules
   - nektar_adjudicate
   - nektar_verify
-  - nektar_ledger
 provides_hooks:
   - pre_tool_call
   - pre_llm_call

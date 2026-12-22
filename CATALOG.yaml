@@ -13,8 +13,9 @@ description: >-
   verification link, the outbound guard catches and strips it before you see it. Type `/nektar` for
   an instant menu (`status`, `list`, `sync`, `hubs`, `show`, `verify`, `share`, `doctor`) across
   Desktop, CLI, and messaging — including 0-sat end-to-end encrypted multi-device sync and
-  zero-upload shareable browser proof links; five tools (nektar_assert_fact, nektar_commit_rule, nektar_adjudicate, nektar_verify,
-  nektar_ledger) let your agent save facts, add rules, check decisions, verify receipts, and
+  zero-upload shareable browser proof links; three Immune System tools (nektar_rules, nektar_adjudicate,
+  nektar_verify) plus Shared Brain MCP tools let your agent inspect rulebooks, save facts and rules,
+  check decisions, verify receipts, and
   optionally query Live Oracles shared by creators for tiny Bitcoin (BSV) micropayments while keeping
   private rules hidden. Works cleanly alongside any Hermes memory provider.
   Disclosure: requires the local Nektar binary running on your machine. On
@@ -38,11 +39,9 @@ readme: true
 platforms: []
 capabilities:
   provides_tools:
-    - nektar_assert_fact
-    - nektar_commit_rule
+    - nektar_rules
     - nektar_adjudicate
     - nektar_verify
-    - nektar_ledger
   provides_hooks:
     - pre_tool_call
     - pre_llm_call

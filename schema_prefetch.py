@@ -213,7 +213,7 @@ def _format_compact_schema(shard: str, max_tier: int, data: dict[str, Any]) -> s
         lines.append("Sample facts: " + "; ".join(samples))
     lines.append(
         "-> Schema is already loaded above: call nektar_adjudicate directly "
-        "(batch >=2 cases via queries: [...]) without calling nektar_ledger(action='schema') first, "
+        "(batch >=2 cases via queries: [...]) without calling nektar_rules(action='schema') first, "
         "unless Locked Vault access is explicitly needed."
     )
     return "\n".join(lines)

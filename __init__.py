@@ -160,9 +160,10 @@ EXEMPT_READONLY_TOOLS = frozenset({
     "kanban_list",
 })
 
-EXEMPT_READONLY_LEDGER_ACTIONS = frozenset({
+EXEMPT_READONLY_RULES_ACTIONS = frozenset({
     "",
     "list",
+    "status",
     "state",
     "schema",
     "transitions",
@@ -171,15 +172,36 @@ EXEMPT_READONLY_LEDGER_ACTIONS = frozenset({
     "get_domains",
 })
 
-EXEMPT_READONLY_MEMORY_ACTIONS = frozenset({
+EXEMPT_READONLY_SPACES_ACTIONS = frozenset({
+    "",
     "list",
     "log",
     "branches",
     "read",
     "diff",
     "tags",
+    "graph",
+    "backlinks",
+    "sessions",
+})
+
+EXEMPT_READONLY_HYGIENE_ACTIONS = frozenset({
+    "",
+    "summary",
     "status",
-    "judge_status",
+    "hygiene",
+    "verify_workspace",
+    "list_undo",
+    "audit",
+    "doors",
+    "clients",
+    "sync",
+})
+
+EXEMPT_READONLY_HANDOFF_ACTIONS = frozenset({
+    "pr_verify",
+    "boot_packet",
+    "paste_packet",
 })
 
 _REAL_SUBPROCESS_RUN = subprocess.run
@@ -188,8 +210,7 @@ _REAL_SUBPROCESS_RUN = subprocess.run
 def _is_exempt_readonly_tool(tool_name: str, tool_args: dict[str, Any]) -> bool:
     """Return True ONLY for strictly read-only self-verification / inspection tools.
 
-    Paid Hub adjudications (hubUrl/offerId) and mutating ledger actions (anchor, publish_offer,
-    deploy_rulebook, rotate_epoch, issue_keyring, export_zip, etc.) are NEVER exempt.
+    Paid Hub adjudications (hubUrl/offerId) and mutating rules/brain actions are NEVER exempt.
     """
     low = tool_name.lower().strip()
     if low in EXEMPT_READONLY_TOOLS:
@@ -199,12 +220,22 @@ def _is_exempt_readonly_tool(tool_name: str, tool_args: dict[str, Any]) -> bool:
         if tool_args.get("hubUrl") or tool_args.get("offerId"):
             return False
         return True
-    if low in ("nektar_ledger", "mcp__nektar__ledger", "ledger"):
+    if low in ("nektar_rules", "mcp__nektar__rules", "rules"):
+        if tool_args.get("atoms") or tool_args.get("rules") or tool_args.get("entries"):
+            return False
         act = str(tool_args.get("action") or "").strip().lower()
-        return act in EXEMPT_READONLY_LEDGER_ACTIONS
-    if low in ("mcp__nektar_memory__memory", "nektar-memory_memory"):
+        return act in EXEMPT_READONLY_RULES_ACTIONS
+    if low in ("mcp__nektar_memory__spaces", "nektar-memory_spaces", "mcp__nektar__spaces", "spaces"):
         act = str(tool_args.get("action") or "").strip().lower()
-        return act in EXEMPT_READONLY_MEMORY_ACTIONS
+        return act in EXEMPT_READONLY_SPACES_ACTIONS
+    if low in ("mcp__nektar_memory__hygiene", "nektar-memory_hygiene", "mcp__nektar__hygiene", "hygiene"):
+        if str(tool_args.get("action") or "").strip().lower() == "sync" and tool_args.get("trigger") is True:
+            return False
+        act = str(tool_args.get("action") or "").strip().lower()
+        return act in EXEMPT_READONLY_HYGIENE_ACTIONS
+    if low in ("mcp__nektar_memory__handoff", "nektar-memory_handoff", "mcp__nektar__handoff", "handoff"):
+        act = str(tool_args.get("action") or "").strip().lower()
+        return act in EXEMPT_READONLY_HANDOFF_ACTIONS
     return False
 
 

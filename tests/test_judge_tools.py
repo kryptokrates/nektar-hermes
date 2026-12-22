@@ -234,7 +234,7 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
         self.assertIn("real BSV", res_paid["message"])
         self.assertIn("25 sats", res_paid["message"])
 
-        # 2. Ledger anchor / publish_offer / deploy_rulebook(anchorAfter=True) -> approve directive
+        # 2. Rules anchor / publish_offer / deploy_rulebook(anchorAfter=True) -> approve directive
         for args in (
             {"action": "anchor", "ledger": "finance"},
             {"action": "publish_offer", "ledger": "finance", "hubUrl": "https://overlay.nektar.run"},
@@ -242,21 +242,24 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
             {"action": "rotate_epoch", "ledger": "finance"},
             {"action": "deploy_rulebook", "ledger": "finance", "anchorAfter": True},
         ):
-            r = MOD.on_pre_tool_call(tool_name="nektar_ledger", args=args)
+            r = MOD.on_pre_tool_call(tool_name="nektar_rules", args=args)
             self.assertIsNotNone(r, f"expected approve for {args}")
             assert r is not None
             self.assertEqual(r["action"], "approve")
 
-        # 3. Direct anchor flag on assert_fact / commit_rule -> approve directive
-        r_fact = MOD.on_pre_tool_call(tool_name="nektar_assert_fact", args={"ledger": "ops", "atoms": ['a("1")'], "anchor": True})
+        # 3. Direct anchor flag on nektar_rules(add_facts) -> approve directive
+        r_fact = MOD.on_pre_tool_call(
+            tool_name="nektar_rules",
+            args={"action": "add_facts", "ledger": "ops", "atoms": ['a("1")'], "anchor": True},
+        )
         self.assertIsNotNone(r_fact)
         assert r_fact is not None
         self.assertEqual(r_fact["action"], "approve")
 
         # 4. Read-only / local-only Nektar calls pass cleanly without prompting
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_verify", args={"token": "nektarr1.abc"}))
-        self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_ledger", args={"action": "schema", "ledger": "ops"}))
-        self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_ledger", args={"action": "discover_offers"}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_rules", args={"action": "schema", "ledger": "ops"}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_rules", args={"action": "discover_offers"}))
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="nektar_adjudicate", args={"ledger": "ops", "queryAtom": 'ok("1")'}))
 
     def test_armed_gate_block_takes_precedence_over_approve(self) -> None:
@@ -305,7 +308,7 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
         self.assertEqual(len(registered_skills), 0)
 
         # 1. action=list filters out internal __* shards cleanly
-        list_out = json.loads(registered_tools["nektar_ledger"]["handler"]({"action": "list"}))
+        list_out = json.loads(registered_tools["nektar_rules"]["handler"]({"action": "list"}))
         self.assertTrue(list_out["ok"])
         self.assertEqual(_FakeNektarToolHandler.last_path, "/v1/lawbooks")
         self.assertEqual(_FakeNektarToolHandler.last_auth, "Bearer tok-secret-123")
@@ -313,14 +316,14 @@ class TestNektarNativeToolsAndApprovalGate(unittest.TestCase):
         self.assertEqual(list_out["count"], 2)
 
         # 2. action=discover_offers without hubUrl hits GET /v1/offers/discover and tags network=mainnet
-        disc_all = json.loads(registered_tools["nektar_ledger"]["handler"]({"action": "discover_offers"}))
+        disc_all = json.loads(registered_tools["nektar_rules"]["handler"]({"action": "discover_offers"}))
         self.assertEqual(_FakeNektarToolHandler.last_path, "/v1/offers/discover")
         self.assertEqual(disc_all["count"], 2)
         self.assertEqual(disc_all["network"], "mainnet")
 
         # 3. action=discover_offers with offerId filters cleanly
         disc_one = json.loads(
-            registered_tools["nektar_ledger"]["handler"]({"action": "discover_offers", "offerId": "berset-generikum"})
+            registered_tools["nektar_rules"]["handler"]({"action": "discover_offers", "offerId": "berset-generikum"})
         )
         self.assertEqual(disc_one["count"], 1)
         self.assertEqual(disc_one["offers"][0]["offer"]["id"], "berset-generikum")

@@ -94,13 +94,13 @@ class TestNektarHermesPlugin(unittest.TestCase):
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="verify", args={"token": "nektarr1.abc"}))
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="mcp__nektar__verify", args={"token": "nektarr1.abc"}))
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="mcp__nektar__adjudicate", args={"ledger": "demo", "queryAtom": 'ok("a")'}))
-        self.assertIsNone(MOD.on_pre_tool_call(tool_name="mcp__nektar__ledger", args={"action": "schema", "ledger": "demo"}))
+        self.assertIsNone(MOD.on_pre_tool_call(tool_name="mcp__nektar__rules", args={"action": "schema", "ledger": "demo"}))
         self.assertIsNone(MOD.on_pre_tool_call(tool_name="tool_describe", args={"name": "mcp__nektar__adjudicate"}))
-        # Paid Hub adjudicate and mutating ledger actions MUST NOT be exempt!
+        # Paid Hub adjudicate and mutating rules actions MUST NOT be exempt!
         self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__adjudicate", {"hubUrl": "https://overlay.nektar.run", "offerId": "demo"}))
-        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__ledger", {"action": "publish_offer", "ledger": "demo"}))
-        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__ledger", {"action": "anchor", "ledger": "demo"}))
-        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__assert_fact", {"ledger": "demo"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__rules", {"action": "publish_offer", "ledger": "demo"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__rules", {"action": "anchor", "ledger": "demo"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar__rules", {"action": "add_facts", "ledger": "demo"}))
 
     def test_fresh_unarmed_install_does_not_brick_hermes(self) -> None:
         with tempfile.TemporaryDirectory() as fresh_home:
@@ -311,14 +311,16 @@ class TestNektarHermesPlugin(unittest.TestCase):
     def test_memory_mcp_readonly_exemptions_and_mutating_gating(self) -> None:
         self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__recall", {"query": "budget"}))
         self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__groundedAnswer", {"claims": []}))
-        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "diff"}))
-        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "read"}))
-        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "branches"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "diff"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "read"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "branches"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__hygiene", {"action": "summary"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__handoff", {"action": "boot_packet"}))
         # Mutating / spend actions stay gated!
         self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__remember", {"text": "note"}))
-        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "anchor"}))
-        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "forget"}))
-        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__memory", {"action": "merge"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__hygiene", {"action": "forget"}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__hygiene", {"action": "sync", "trigger": True}))
+        self.assertFalse(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "merge"}))
 
     def test_receipt_guard_falls_back_to_memory_companion_and_blocks_forgeries(self) -> None:
         import receipt_guard as rg
