@@ -267,7 +267,7 @@ def install_obsidian_plugin_into_vault(vault_path: str, cfg: Optional[dict[str, 
         existing: list[str] = []
         if comm_path.is_file():
             try:
-                parsed = json.loads(comm_path.read_text(encoding="utf-8", errors="replace"))
+                parsed = json.loads(comm_path.read_text(encoding="utf-8-sig", errors="replace"))
                 if isinstance(parsed, list):
                     existing = [str(x) for x in parsed if isinstance(x, str)]
             except Exception:  # noqa: BLE001
