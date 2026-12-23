@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 from typing import Any, Optional
 from urllib.parse import urlparse
@@ -220,6 +221,68 @@ def list_attached_vaults(cfg: dict[str, Any], registry_path: Optional[Path] = No
     return out
 
 
+_OBSIDIAN_PLUGIN_ID = "nektar"
+_OBSIDIAN_PLUGIN_FILES = ("manifest.json", "main.js", "styles.css")
+
+
+def find_local_obsidian_plugin_bundle(cfg: Optional[dict[str, Any]] = None) -> Optional[Path]:
+    """Locate a pre-built local `nektar-obsidian` bundle (strictly local, zero network calls)."""
+    c = cfg or {}
+    explicit_vals = [str(raw or "").strip() for raw in (c.get("obsidian_plugin_dir"), os.environ.get("NEKTAR_OBSIDIAN_PLUGIN_DIR"))]
+    explicit = [Path(s).expanduser() for s in explicit_vals if s]
+    if explicit:
+        for cand in explicit:
+            if cand.is_dir() and all((cand / fn).is_file() for fn in _OBSIDIAN_PLUGIN_FILES):
+                return cand
+        return None
+
+    candidates = [
+        Path.home() / ".nektar" / "obsidian-plugin",
+        Path(__file__).resolve().parent.parent / "nektar-obsidian",
+    ]
+    for cand in candidates:
+        if cand.is_dir() and all((cand / fn).is_file() for fn in _OBSIDIAN_PLUGIN_FILES):
+            return cand
+    return None
+
+
+def install_obsidian_plugin_into_vault(vault_path: str, cfg: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """Copy a local `nektar-obsidian` bundle into `<vault>/.obsidian/plugins/nektar/` and enable it."""
+    bundle_dir = find_local_obsidian_plugin_bundle(cfg)
+    if bundle_dir is None:
+        return {"installed": False, "reason": "no_local_bundle"}
+
+    vdir = Path(vault_path).expanduser()
+    if not vdir.is_dir():
+        return {"installed": False, "reason": "vault_not_found"}
+
+    obs_dir = vdir / ".obsidian"
+    plugin_dir = obs_dir / "plugins" / _OBSIDIAN_PLUGIN_ID
+    try:
+        plugin_dir.mkdir(parents=True, exist_ok=True)
+        for fn in _OBSIDIAN_PLUGIN_FILES:
+            shutil.copy2(bundle_dir / fn, plugin_dir / fn)
+
+        comm_path = obs_dir / "community-plugins.json"
+        existing: list[str] = []
+        if comm_path.is_file():
+            try:
+                parsed = json.loads(comm_path.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(parsed, list):
+                    existing = [str(x) for x in parsed if isinstance(x, str)]
+            except Exception:  # noqa: BLE001
+                existing = []
+        if _OBSIDIAN_PLUGIN_ID not in existing:
+            existing.append(_OBSIDIAN_PLUGIN_ID)
+            tmp_path = comm_path.with_suffix(".json.nektar-tmp")
+            tmp_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+            tmp_path.replace(comm_path)
+    except OSError as exc:
+        return {"installed": False, "reason": str(exc)}
+
+    return {"installed": True, "pluginDir": str(plugin_dir), "sourceDir": str(bundle_dir)}
+
+
 def attach_obsidian_vault(vault_path: str, cfg: dict[str, Any], space: str = "") -> dict[str, Any]:
     """Ingest `vault_path` into Nektar fragments and materialize safe `[!LOCKED]` + `_nektar/ACTIVE_RULES.md`."""
     clean = str(Path(vault_path.strip().strip("'\"`")).expanduser())
@@ -248,6 +311,7 @@ def attach_obsidian_vault(vault_path: str, cfg: dict[str, Any], space: str = "")
         },
         timeout_s=20.0,
     )
+    plugin_res = install_obsidian_plugin_into_vault(clean, cfg)
     mirror_rel = "_nektar/ACTIVE_RULES.md"
     return {
         "ok": True,
@@ -256,6 +320,8 @@ def attach_obsidian_vault(vault_path: str, cfg: dict[str, Any], space: str = "")
             "rulesMirror": mirror_rel,
             "ingestedFiles": int(ing.get("committedFiles") or 0),
             "siphonedLocks": siphoned,
+            "pluginInstalled": bool(plugin_res.get("installed")),
+            "pluginDir": str(plugin_res.get("pluginDir") or ""),
         },
     }
 

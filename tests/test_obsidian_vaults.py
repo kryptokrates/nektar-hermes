@@ -128,6 +128,38 @@ class ObsidianVaultDiscoveryTests(unittest.TestCase):
             self.assertEqual(attached_calls, [str(vault_dir)])
             self.assertIn("Obsidian Vault Connected", out)
             self.assertIn("ACTIVE_RULES.md", out)
+            self.assertIn("spaces", out)
+            self.assertIn("npx --yes github:kryptokrates/nektar-obsidian", out)
+
+    def test_install_obsidian_plugin_into_vault_copies_bundle_and_merges_community_plugins(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            (bundle / "manifest.json").write_text('{"id":"nektar","version":"1.3.0"}\n', encoding="utf-8")
+            (bundle / "main.js").write_text("module.exports = {};\n", encoding="utf-8")
+            (bundle / "styles.css").write_text(".nektar {}\n", encoding="utf-8")
+
+            vault = root / "MyVault"
+            (vault / ".obsidian").mkdir(parents=True)
+            (vault / ".obsidian" / "community-plugins.json").write_text('["dataview"]\n', encoding="utf-8")
+
+            res = ov.install_obsidian_plugin_into_vault(str(vault), {"obsidian_plugin_dir": str(bundle)})
+            self.assertTrue(res.get("installed"), res)
+            pdir = vault / ".obsidian" / "plugins" / "nektar"
+            for fn in ("manifest.json", "main.js", "styles.css"):
+                self.assertTrue((pdir / fn).is_file(), fn)
+            enabled = json.loads((vault / ".obsidian" / "community-plugins.json").read_text(encoding="utf-8"))
+            self.assertEqual(enabled, ["dataview", "nektar"])
+
+            # Idempotent re-run must not duplicate "nektar".
+            ov.install_obsidian_plugin_into_vault(str(vault), {"obsidian_plugin_dir": str(bundle)})
+            enabled2 = json.loads((vault / ".obsidian" / "community-plugins.json").read_text(encoding="utf-8"))
+            self.assertEqual(enabled2, ["dataview", "nektar"])
+
+            # Missing bundle gracefully returns installed=False without failing.
+            missing = ov.install_obsidian_plugin_into_vault(str(vault), {"obsidian_plugin_dir": str(root / "none")})
+            self.assertFalse(missing.get("installed"))
 
     def test_assert_fact_and_commit_rule_refresh_vault_rule_mirrors(self) -> None:
         class FakeCtx:

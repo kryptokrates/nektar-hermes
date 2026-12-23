@@ -849,8 +849,8 @@ def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
 
     lines = [
         f"**Connected Hermes to Nektar (`{mem_url}/mcp` + Immune System)!**",
-        "- Exposed Git-versioned Memory tools: `remember`, `recall`, `groundedAnswer`, `memory`, `ilang`",
-        "- Excluded duplicate `verify` so Hermes uses one unified `nektar_verify` tool for both Rulebooks and Memory Spaces.",
+        "- Exposed Shared Brain tools: `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`",
+        "- Unified `nektar_verify` handles both Immune System Law Books and Shared Brain Spaces.",
     ]
     vault_note = _maybe_attach_or_suggest_obsidian_vault(cfg, rest=rest, ctx=ctx)
     if vault_note:
@@ -913,10 +913,19 @@ def _maybe_attach_or_suggest_obsidian_vault(cfg: dict[str, Any], rest: str = "",
     vinfo = detail.get("vault") if isinstance(detail.get("vault"), dict) else {}
     mirror = str(detail.get("rulesMirror") or "_nektar/ACTIVE_RULES.md")
     vpath = str(vinfo.get("path") or selected_path)
-    return (
-        f"- **Obsidian Vault Connected (0 plugins needed):** `{vpath}` → Space `{vinfo.get('space') or 'default'}`\n"
-        f"  - Fragment-first Markdown & `[!LOCK]` encryption active; read-only active rules view written to `{mirror}`."
-    )
+    out_lines = [
+        f"- **Obsidian Vault Connected (0 plugins needed):** `{vpath}` → Space `{vinfo.get('space') or 'default'}`",
+        f"  - Fragment-first Markdown & `> [!LOCK]` encryption active; read-only active rules view written to `{mirror}`.",
+    ]
+    if detail.get("pluginInstalled"):
+        out_lines.append(
+            f"  - Native Obsidian plugin installed & enabled in `{detail.get('pluginDir')}` (reload Obsidian to activate in-RAM Locked Vault cards & sidebar)."
+        )
+    else:
+        out_lines.append(
+            f'  - Optional native Obsidian UI plugin (in-RAM `[!LOCKED]` reveal & sidebar): `npx --yes github:kryptokrates/nektar-obsidian "{vpath}"`'
+        )
+    return "\n".join(out_lines)
 
 
 def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
