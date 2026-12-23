@@ -1,6 +1,6 @@
-"""Native Hermes tool registrations for the local Nektar Immune System daemon.
+"""Native Hermes tool registrations for the local Nektar Rules daemon.
 
-Exposes the 3 Brain-first Immune System tools directly via `ctx.register_tool(...)` so users install
+Exposes the 3 Brain-first Rules tools directly via `ctx.register_tool(...)` so users install
 a single Hermes plugin (`nektar`) with zero manual MCP wiring:
   - nektar_rules
   - nektar_adjudicate
@@ -406,7 +406,7 @@ def _enrich_insufficient_funds_error(raw: str, cfg: dict[str, Any]) -> str:
     parts = [f"Your Nektar wallet currently has {bal_sats if bal_sats is not None else 0} sats."]
     if fund_addr:
         parts.append(f"Send even $0.10 of BSV (~200,000 sats) to `{fund_addr}` to fund thousands of paid expert checks.")
-    parts.append(f"Or run `nektar wallet address --qr` / `nektar wallet sync` (local endpoint: {base_url or 'http://127.0.0.1:18420'}). Local rules, Shared Brain, and multi-device sync are always 0 sats.")
+    parts.append(f"Or run `nektar wallet address --qr` / `nektar wallet sync` (local endpoint: {base_url or 'http://127.0.0.1:18420'}). Local rules, Brain, and multi-device sync are always 0 sats.")
     obj["fundingHint"] = " ".join(parts)
     if fund_addr:
         obj["fundAddress"] = fund_addr
@@ -663,7 +663,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "rules",
         "timeout_s": 45.0,
         "description": (
-            "List and inspect local Nektar Immune System Law Books by space (action=list|schema|state|transitions|export_zip), "
+            "List and inspect local Nektar Law Books by space (action=list|schema|state|transitions|export_zip), "
             "or save structured facts and deterministic rules (action=add_facts|add_rules) across plain-English Access Zones: "
             'zone="public" (safe to share & base bans), zone="working_memory" (private across local agents), or zone="locked_vault".'
         ),
@@ -764,7 +764,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "verify",
         "timeout_s": 20.0,
         "description": (
-            "Verify single or batched nektarr1.* / nektarp1.* receipt tokens (across Shared Brain spaces and Law Books), "
+            "Verify single or batched nektarr1.* / nektarp1.* receipt tokens (across Brain spaces and Law Books), "
             "PR proof markdown blocks, standalone .receipt.json files, or offline signed .zip snapshots."
         ),
         "parameters": {
@@ -812,7 +812,7 @@ def register_nektar_tools(
     ctx: Any,
     load_config_fn: Callable[[], dict[str, Any]],
 ) -> int:
-    """Register all 3 native Nektar Immune System tools on Hermes `PluginContext`."""
+    """Register all 3 native Nektar Rules tools on Hermes `PluginContext`."""
     if not hasattr(ctx, "register_tool"):
         return 0
     count = 0

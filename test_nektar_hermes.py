@@ -66,7 +66,7 @@ class TestNektarHermesPlugin(unittest.TestCase):
             returncode=2,
             stdout=json.dumps({
                 "action": "block",
-                "message": "Blocked by Nektar Immune System: DENIED [receipt: nektarr1.DENY_TOKEN_99999]",
+                "message": "Blocked by Nektar Rules: DENIED [receipt: nektarr1.DENY_TOKEN_99999]",
                 "receipt": "nektarr1.DENY_TOKEN_99999",
             }),
             stderr="NEKTAR GATE BLOCKED",

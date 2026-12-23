@@ -1,6 +1,6 @@
 # nektar-hermes — Cockpit Checklist & Guardrails
 
-**North Star ([`../nektar/docs/specs/00-product-thesis.md`](../nektar/docs/specs/00-product-thesis.md)):** Thin Python Hermes Agent adapter for Nektar's **Shared Agent Brain & Immune System** (`127.0.0.1:18420` + `:18422`). Zero policy or cryptographic verification logic lives in Python — all adjudication, gating, and receipt verification delegate strictly over loopback to the local pure-Go `nektar` engine.
+**North Star ([`../nektar/docs/specs/00-product-thesis.md`](../nektar/docs/specs/00-product-thesis.md)):** Thin Python Hermes Agent adapter for Nektar's **Brain & Rules** (`127.0.0.1:18420` + `:18422`). Zero policy or cryptographic verification logic lives in Python — all adjudication, gating, and receipt verification delegate strictly over loopback to the local pure-Go `nektar` engine.
 
 ## 1. Security & Honesty Invariants
 

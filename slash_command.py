@@ -198,7 +198,7 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
 
     lines = [
         f"**Nektar Status** (`{base_url}`)",
-        f"- **Immune System:** Online (`v{version}`)",
+        f"- **Rules:** Online (`v{version}`)",
         f"- **Network:** {net_label}" + (f" (block height {height})" if isinstance(height, int) and height > 0 else ""),
         f"- **Local rulebooks:** {len(shards)} *(run `/nektar list` to view)*",
     ]
@@ -628,7 +628,7 @@ def _cmd_doctor(cfg: dict[str, Any]) -> str:
 
     lines = [
         f"**Nektar Doctor** (`{base_url}`)",
-        f"- **Immune System:** OK (`v{health.get('version', '1.1.4')}` · {health.get('network', 'main')})",
+        f"- **Rules:** OK (`v{health.get('version', '1.1.4')}` · {health.get('network', 'main')})",
     ]
     if companion.get("connected"):
         lines.append(
@@ -848,9 +848,9 @@ def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
         pass
 
     lines = [
-        f"**Connected Hermes to Nektar (`{mem_url}/mcp` + Immune System)!**",
-        "- Exposed Shared Brain tools: `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`",
-        "- Unified `nektar_verify` handles both Immune System Law Books and Shared Brain Spaces.",
+        f"**Connected Hermes to Nektar (`{mem_url}/mcp` + Rules)!**",
+        "- Exposed Brain tools: `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`",
+        "- Unified `nektar_verify` handles both Law Books and Brain Spaces.",
     ]
     vault_note = _maybe_attach_or_suggest_obsidian_vault(cfg, rest=rest, ctx=ctx)
     if vault_note:

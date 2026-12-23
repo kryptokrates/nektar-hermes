@@ -1,4 +1,4 @@
-"""Nektar v1.1.4 Shared Brain & Immune System native tools, pre-tool Safety Shield & outbound receipt verifier for Hermes Agent.
+"""Nektar v1.1.4 Brain & Rules native tools, pre-tool Safety Shield & outbound receipt verifier for Hermes Agent.
 
 Thin plug adapter — zero policy logic lives here. Every tool invocation is gated synchronously by the
 local pure-Go `nektar gate -client hermes` binary using the agent's self-custodied out-of-workspace
@@ -590,7 +590,7 @@ def _evaluate_loopback_public_safety_gate(
     ilang_mode: Any,
     cfg: dict[str, Any],
 ) -> tuple[str, str, str]:
-    """Evaluate base `Public` (`maxTier=0`) Immune System safety rules over loopback `:18420`/`:18430`.
+    """Evaluate base `Public` (`maxTier=0`) Rules safety rules over loopback `:18420`/`:18430`.
 
     Returns `(decision, message, receipt)` where `decision` is `'allow'`, `'block'`, or `'offline'`.
     """
@@ -614,7 +614,7 @@ def _evaluate_loopback_public_safety_gate(
     if mode_str in ("M7", "M8"):
         return (
             "block",
-            f"Blocked by Nektar Immune System: restrictive iLang abort mode {mode_str}",
+            f"Blocked by Nektar Rules: restrictive iLang abort mode {mode_str}",
             "",
         )
 
@@ -695,13 +695,13 @@ def _evaluate_loopback_public_safety_gate(
         receipt = str(adj.get("receiptToken") or adj.get("receipt") or "").strip()
         if adj.get("ilangEscalated"):
             esc_id = str(adj.get("escalationId") or "").strip()
-            msg = f"Blocked by Nektar Immune System: Held for Operator Confirmation ({esc_id})"
+            msg = f"Blocked by Nektar Rules: Held for Operator Confirmation ({esc_id})"
             if receipt:
                 msg = f"{msg} [receipt: {receipt}]"
             return ("block", msg, receipt)
         verdict = str(adj.get("verdict") or "").strip().upper()
         if verdict == "DENIED":
-            msg = f"Blocked by Nektar Immune System: DENIED by Public safety rules ({shard}) for {tool_class}({target[:120]})"
+            msg = f"Blocked by Nektar Rules: DENIED by Public safety rules ({shard}) for {tool_class}({target[:120]})"
             if receipt:
                 msg = f"{msg} [receipt: {receipt}]"
             return ("block", msg, receipt)
@@ -929,7 +929,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
         }
         if not (proc_rc == 0 and action == "allow"):
             if not msg:
-                msg = stderr_text or f"Blocked by Nektar Immune System (exit={proc_rc})"
+                msg = stderr_text or f"Blocked by Nektar Rules (exit={proc_rc})"
             audit_entry["reason"] = msg[:240]
         _append_audit_line(audit_entry)
 
@@ -946,7 +946,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
 
         return {"action": "block", "message": msg}
     except subprocess.TimeoutExpired:
-        return {"action": "block", "message": "NEKTAR FAIL-CLOSED: Immune System gate timed out"}
+        return {"action": "block", "message": "NEKTAR FAIL-CLOSED: Rules gate timed out"}
     except BaseException as exc:  # noqa: BLE001 — MUST catch everything because Hermes fails open on exceptions
         return {"action": "block", "message": f"NEKTAR FAIL-CLOSED: unexpected gate error ({type(exc).__name__}: {exc})"}
 

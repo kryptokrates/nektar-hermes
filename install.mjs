@@ -36,7 +36,7 @@ const nektarBin = findBin(process.argv[2], 'NEKTAR_BIN', [
 ])
 
 if (nektarBin) {
-  console.log(`Registering local nektar Immune System MCP -> ${nektarBin}`)
+  console.log(`Registering local nektar Rules MCP -> ${nektarBin}`)
   hermes(['mcp', 'add', 'nektar', '--command', nektarBin, '--args', 'mcp', '--client', 'hermes'])
 } else {
   const image = (process.env.NEKTAR_IMAGE || PINNED_NEKTAR_IMAGE).trim()
@@ -44,7 +44,7 @@ if (nektarBin) {
     console.error(`Refusing unpinned container image "${image}": must end with @sha256:<64-hex-digest>.`)
     process.exit(1)
   }
-  console.log(`Registering digest-pinned Docker nektar Immune System MCP -> ${image}`)
+  console.log(`Registering digest-pinned Docker nektar Rules MCP -> ${image}`)
   hermes([
     'mcp', 'add', 'nektar', '--command', 'docker', '--args', 'run', '-i', '--rm',
     '-e', 'NEKTAR_NETWORK', '-e', 'NEKTAR_DATA_DIR', image, 'mcp', '--client', 'hermes',
