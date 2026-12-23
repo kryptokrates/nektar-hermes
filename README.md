@@ -5,7 +5,7 @@
 **One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.** Connects Hermes to your local **[Nektar](https://nektar.run)** Shared Brain & deterministic Immune System (works free at **0 sats**, zero Obsidian plugins needed).
 
 - **Single Source of Truth in Nektar:** Notes, `> [!LOCK]` **Locked Vault** secrets, Git branches/time-travel, and Immune-System rules all live locally in Nektar — never duplicated across Hermes or Obsidian.
-- **Zero-Plugin Obsidian Integration:** Run `/nektar connect` to auto-discover your existing Obsidian vaults (`obsidian.json`). Notes move through fragment-first `ingest` / `materialize` (`[[wikilinks]]`, graph, and `[!LOCKED]` stubs work natively), while active formal rules are mirrored automatically as a read-only view in `_nektar/ACTIVE_RULES.md`.
+- **Zero-Plugin Obsidian Integration:** Run `/nektar connect` to auto-discover your existing Obsidian vaults (`obsidian.json`). Notes move through fragment-first `ingest` / `materialize` (`[[wikilinks]]`, graph, and redacted `> [!LOCKED]` placeholder stubs work natively), while active formal rules are mirrored automatically as a read-only view in `_nektar/ACTIVE_RULES.md`.
 - **Smart-Hybrid Git & Hard Rules:** Everyday notes save straight to `main`; multi-note scenarios and cleanups run on isolated draft branches (`diff` → `merge`). Binding rules return **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** with offline-verifiable `nektarr1.*` receipts.
 
 ## What You Get (1 Single Plugin)
@@ -24,7 +24,7 @@ One install (`hermes plugins install kryptokrates/nektar-hermes --enable`) gives
 4. **Fake-Receipt Blocker:**
    - Before any reply reaches you, the plugin checks every `nektarr1.*` receipt token and `/verify` link against your local Nektar engine. If the AI ever invents a fake receipt or broken link, it is stripped automatically.
 5. **Fast Local Context:**
-   - Automatically attaches public rulebook schemas (`maxTier=25`, never private secrets) when you mention a local rulebook so the agent answers in fewer turns.
+   - Automatically attaches `Public` + `Working Memory` Law Book schemas (never `Locked Vault` secrets) when you mention a local Space so the agent answers in fewer turns.
 
 ## Quick Start
 
@@ -40,7 +40,7 @@ One install (`hermes plugins install kryptokrates/nektar-hermes --enable`) gives
 3. **Optional — turn on the strict `pre_tool_call` tool gate:**
    ```bash
    nektar agent keygen -out ~/.config/nektar/creds/hermes.identity.json
-   nektar agent grant -identity ~/.config/nektar/creds/hermes.identity.json -shard default -out ~/.config/nektar/creds/hermes.cred.json
+   nektar agent grant -identity ~/.config/nektar/creds/hermes.identity.json -space default -out ~/.config/nektar/creds/hermes.cred.json
    ```
 
 ## What It Does, and When

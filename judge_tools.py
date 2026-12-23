@@ -234,20 +234,20 @@ def mainnet_approval_reason(tool_name: str, tool_args: dict[str, Any]) -> Option
 
     if low in ("nektar_rules", "rules", "mcp__nektar__rules"):
         action = str(args.get("action") or "").strip().lower()
-        ledger = str(args.get("ledger") or "default")
+        space = str(args.get("space") or args.get("ledger") or "default")
         if args.get("anchor") is True:
             return (
-                f"Anchor Nektar Law Book '{ledger}' on BSV. "
+                f"Anchor Nektar Law Book in space '{space}' on BSV. "
                 "Direct on-chain anchoring spends real BSV satoshis on the main network when funded."
             )
         if action in _PAID_OR_CHAIN_LEDGER_ACTIONS:
             return (
-                f"Nektar rules action '{action}' on '{ledger}'. "
+                f"Nektar rules action '{action}' on space '{space}'. "
                 "On the main network this anchors on BSV, mutates public Hub offers, or rotates keys."
             )
         if action == "deploy_rulebook" and (args.get("anchorAfter") is True or args.get("publishOffer") is True):
             return (
-                f"Deploy Nektar rulebook '{ledger}' with on-chain anchoring or public Hub publishing. "
+                f"Deploy Nektar Law Book in space '{space}' with on-chain anchoring or public Hub publishing. "
                 "On the main network this can spend real BSV satoshis or expose a public Hub offer."
             )
         return None
@@ -269,13 +269,13 @@ def mainnet_approval_rule_key(tool_name: str, tool_args: dict[str, Any]) -> Opti
         return None
     if low in ("nektar_rules", "rules", "mcp__nektar__rules"):
         action = str(args.get("action") or "").strip().lower()
-        ledger = str(args.get("ledger") or "default").strip().lower()
+        space = str(args.get("space") or args.get("ledger") or "default").strip().lower()
         if args.get("anchor") is True:
-            return f"nektar:anchor:{ledger}"
+            return f"nektar:anchor:{space}"
         if action in _PAID_OR_CHAIN_LEDGER_ACTIONS:
-            return f"nektar:rules:{action}:{ledger}"
+            return f"nektar:rules:{action}:{space}"
         if action == "deploy_rulebook" and (args.get("anchorAfter") is True or args.get("publishOffer") is True):
-            return f"nektar:rules:deploy_rulebook:{ledger}"
+            return f"nektar:rules:deploy_rulebook:{space}"
     return None
 
 
@@ -663,9 +663,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "rules",
         "timeout_s": 45.0,
         "description": (
-            "List and inspect local Nektar Immune System Law Books (action=list|schema|state|transitions|export_zip), "
+            "List and inspect local Nektar Immune System Law Books by space (action=list|schema|state|transitions|export_zip), "
             "or save structured facts and deterministic rules (action=add_facts|add_rules) across plain-English Access Zones: "
-            'zone="public" (shareable & base bans), zone="working_memory" (private across local agents), or zone="locked_vault".'
+            'zone="public" (safe to share & base bans), zone="working_memory" (private across local agents), or zone="locked_vault".'
         ),
         "parameters": {
             "type": "object",
@@ -675,7 +675,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                     "enum": ["list", "status", "schema", "state", "transitions", "add_facts", "add_rules", "export_zip", "discover_offers"],
                     "description": "Law Book operation (default: list, or add_facts/add_rules when atoms/rules are provided)",
                 },
-                "ledger": {"type": "string", "description": "Law Book name (default: default)"},
+                "space": {"type": "string", "description": "Space name (holds the Law Book rules; default: default)"},
                 "zone": {
                     "type": "string",
                     "enum": ["public", "working_memory", "locked_vault"],
@@ -725,14 +725,14 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "adjudicate",
         "timeout_s": 45.0,
         "description": (
-            "Check 1..32 questions against a Nektar Law Book returning strictly PROVEN, DENIED, or UNPROVABLE "
+            "Check 1..32 questions against a Space's Nektar Law Book returning strictly PROVEN, DENIED, or UNPROVABLE "
             "with an offline-verifiable receiptToken and verifyUrl. Supports queries[] batching, temporary per-check "
             "queryFacts (input_*/req_*/case_*), prohibitionQueryAtom, and maxZone caps."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "ledger": {"type": "string", "description": "Law Book name"},
+                "space": {"type": "string", "description": "Space name (holds the Law Book rules; default: default)"},
                 "queryAtom": {"type": "string", "description": 'Ground query WITHOUT variables or trailing dot (omit when using queries[])'},
                 "prohibitionQueryAtom": {"type": "string", "description": "Optional ground ban check returning DENIED when triggered"},
                 "queryFacts": {

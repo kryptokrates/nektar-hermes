@@ -13,7 +13,7 @@ description: >-
   verification link, the outbound guard catches and strips it before you see it. Type `/nektar` for
   an instant menu (`status`, `list`, `sync`, `hubs`, `show`, `verify`, `share`, `doctor`) across
   Desktop, CLI, and messaging — including 0-sat end-to-end encrypted multi-device sync and
-  zero-upload shareable browser proof links; three Immune System tools (nektar_rules, nektar_adjudicate,
+  zero-upload offline browser proof links; three Immune System tools (nektar_rules, nektar_adjudicate,
   nektar_verify) plus Shared Brain MCP tools let your agent inspect rulebooks, save facts and rules,
   check decisions, verify receipts, and
   optionally query Live Oracles shared by creators for tiny Bitcoin (BSV) micropayments while keeping

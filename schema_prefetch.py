@@ -1,7 +1,7 @@
 """Speculative Law Book schema prefetcher for Hermes `pre_llm_call` hook.
 
-Eliminates an entire 8-12 s LLM introspection round-trip (`ledger(action="schema")`) by matching
-known local Law Book shard names in the incoming user message and fetching the compact,
+Eliminates an entire 8-12 s LLM introspection round-trip (`rules(action="schema")`) by matching
+known local Space Law Book names in the incoming user message and fetching the compact,
 GGM-bounded Working Memory schema from loopback Nektar in ~5 ms BEFORE API Call #1.
 
 Invariants:
