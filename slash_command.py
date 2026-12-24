@@ -89,7 +89,7 @@ _TOKEN_PREFIX = "nektarr1."
 _SYNC_TOKEN_PREFIX = "nektarsync1."
 
 _MENU_CHOICES: list[dict[str, str]] = [
-    {"value": "status", "label": "Status & Safety Shield", "description": "Nektar engine, Safety Shield, Memory Brain & wallet"},
+    {"value": "status", "label": "Status & Safety Shield", "description": "Nektar engine, Safety Shield, Memory & wallet"},
     {"value": "rules", "label": "Active Safety Rules", "description": "Inspect active pre-tool safety rules in plain English"},
     {"value": "ask", "label": "Search Memory", "description": "Search verified agent fixes & notes (~10 ms, 0 LLM tokens)"},
     {"value": "proof", "label": "1-Click Proof Card", "description": "Export a self-verifying offline .proof.html Proof Card"},
@@ -849,8 +849,8 @@ def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
 
     lines = [
         f"**Connected Hermes to Nektar (`{mem_url}/mcp` + Rules)!**",
-        "- Exposed Brain tools: `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`",
-        "- Unified `nektar_verify` handles both Law Books and Brain Spaces.",
+        "- Exposed Memory tools: `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`",
+        "- Unified `nektar_verify` handles both Law Books and Memory Spaces.",
     ]
     vault_note = _maybe_attach_or_suggest_obsidian_vault(cfg, rest=rest, ctx=ctx)
     if vault_note:

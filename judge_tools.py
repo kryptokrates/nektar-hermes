@@ -1,6 +1,6 @@
 """Native Hermes tool registrations for the local Nektar Rules daemon.
 
-Exposes the 3 Brain-first Rules tools directly via `ctx.register_tool(...)` so users install
+Exposes the 3 Memory-first Rules tools directly via `ctx.register_tool(...)` so users install
 a single Hermes plugin (`nektar`) with zero manual MCP wiring:
   - nektar_rules
   - nektar_adjudicate
@@ -406,7 +406,7 @@ def _enrich_insufficient_funds_error(raw: str, cfg: dict[str, Any]) -> str:
     parts = [f"Your Nektar wallet currently has {bal_sats if bal_sats is not None else 0} sats."]
     if fund_addr:
         parts.append(f"Send even $0.10 of BSV (~200,000 sats) to `{fund_addr}` to fund thousands of paid expert checks.")
-    parts.append(f"Or run `nektar wallet address --qr` / `nektar wallet sync` (local endpoint: {base_url or 'http://127.0.0.1:18420'}). Local rules, Brain, and multi-device sync are always 0 sats.")
+    parts.append(f"Or run `nektar wallet address --qr` / `nektar wallet sync` (local endpoint: {base_url or 'http://127.0.0.1:18420'}). Local rules, Memory, and multi-device sync are always 0 sats.")
     obj["fundingHint"] = " ".join(parts)
     if fund_addr:
         obj["fundAddress"] = fund_addr
@@ -764,7 +764,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "verify",
         "timeout_s": 20.0,
         "description": (
-            "Verify single or batched nektarr1.* / nektarp1.* receipt tokens (across Brain spaces and Law Books), "
+            "Verify single or batched nektarr1.* / nektarp1.* receipt tokens (across Memory spaces and Law Books), "
             "PR proof markdown blocks, standalone .receipt.json files, or offline signed .zip snapshots."
         ),
         "parameters": {

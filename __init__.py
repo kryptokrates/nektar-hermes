@@ -1,4 +1,4 @@
-"""Nektar v1.1.4 Brain & Rules native tools, pre-tool Safety Shield & outbound receipt verifier for Hermes Agent.
+"""Nektar v1.1.4 Memory & Rules native tools, pre-tool Safety Shield & outbound receipt verifier for Hermes Agent.
 
 Thin plug adapter — zero policy logic lives here. Every tool invocation is gated synchronously by the
 local pure-Go `nektar gate -client hermes` binary using the agent's self-custodied out-of-workspace
@@ -209,7 +209,7 @@ _REAL_SUBPROCESS_RUN = subprocess.run
 def _is_exempt_readonly_tool(tool_name: str, tool_args: dict[str, Any]) -> bool:
     """Return True ONLY for strictly read-only self-verification / inspection tools.
 
-    Paid Hub adjudications (hubUrl/offerId) and mutating rules/brain actions are NEVER exempt.
+    Paid Hub adjudications (hubUrl/offerId) and mutating rules/memory actions are NEVER exempt.
     """
     low = tool_name.lower().strip()
     if low in EXEMPT_READONLY_TOOLS:

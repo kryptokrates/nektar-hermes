@@ -6,7 +6,7 @@ repo: https://github.com/kryptokrates/nektar-hermes
 sha: "<REPLACE_WITH_40_CHAR_COMMIT_SHA>"
 version: "1.3.0-rc.2"
 description: >-
-  Brain & deterministic Rules receipts for Hermes — powered by your local Nektar engine
+  Memory & deterministic Rules receipts for Hermes — powered by your local Nektar engine
   (v1.3.0-rc.2). Write clear rules for budgets, safety limits, or private facts; before an
   action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with a receipt anyone
   can check offline, never an AI guess. If the model ever invents a fake receipt or broken
@@ -14,7 +14,7 @@ description: >-
   an instant menu (`status`, `list`, `sync`, `hubs`, `show`, `verify`, `share`, `doctor`) across
   Desktop, CLI, and messaging — including 0-sat end-to-end encrypted multi-device sync and
   zero-upload offline browser proof links; three Rules tools (nektar_rules, nektar_adjudicate,
-  nektar_verify) plus Brain MCP tools let your agent inspect rulebooks, save facts and rules,
+  nektar_verify) plus Memory MCP tools let your agent inspect rulebooks, save facts and rules,
   check decisions, verify receipts, and
   optionally query Live Oracles shared by creators for tiny Bitcoin (BSV) micropayments while keeping
   private rules hidden. Works cleanly alongside any Hermes memory provider.
@@ -28,7 +28,7 @@ description: >-
   reads/writes only its own local files (~/.hermes/nektar.json, ~/.hermes/state/nektar-gate.jsonl,
   ~/.nektar/, and ~/.config/nektar/creds/hermes.cred.json). The local Nektar binary connects to
   https://overlay.nektar.run and https://overlay2.nektar.run for rulebook discovery and timestamps,
-  and verifies nektarr1.* receipts, .proof.html Proof Cards, and .zip Brain-Packs 100% offline. No self-updater; no
+  and verifies nektarr1.* receipts, .proof.html Proof Cards, and .zip Memory-Packs 100% offline. No self-updater; no
   telemetry.
 maintainer: kryptokrates
 tier: community

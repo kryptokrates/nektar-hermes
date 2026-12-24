@@ -77,7 +77,7 @@ RECEIPT_INTEGRITY_PROMPT = (
     "`prohibitionQueryAtom` alongside `queryAtom` so prohibited cases return `DENIED` instead of `UNPROVABLE`. "
     "Batch >=2 checks in one call via `queries: [...]`.\n"
     "5. COMPACT VERDICTS: Present multi-case checks as a concise table (`Case | Verdict | Receipt & Link`).\n"
-    "6. ROUTING (NOTES VS RULES): Use Nektar Brain tools (`remember`, `recall`, `groundedAnswer`, `spaces`, "
+    "6. ROUTING (NOTES VS RULES): Use Nektar Memory tools (`remember`, `recall`, `groundedAnswer`, `spaces`, "
     "`hygiene`, `handoff`) for notes, plans, branches, diffs, merges (`strategy='ours'|'theirs'`), tags, drift checks, "
     "PR proofs, and handoffs. Use Nektar Rules tools (`nektar_rules`, `nektar_adjudicate`) ONLY for binding "
     "rules, bans, budgets, or formal `PROVEN`/`DENIED` checks. Verify any `nektarr1.*` token via `nektar_verify`.\n"

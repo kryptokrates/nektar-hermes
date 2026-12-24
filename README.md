@@ -2,7 +2,7 @@
 
 > **Human approval on spend/chain actions:** Every action that can spend money on Mainnet, timestamp on-chain, publish a Live Oracle offer, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
 
-**One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.** Connects Hermes to your local **[Nektar](https://nektar.run)** Brain & deterministic Rules (works free at **0 sats**, zero Obsidian plugins needed).
+**One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.** Connects Hermes to your local **[Nektar](https://nektar.run)** Memory & deterministic Rules (works free at **0 sats**, zero Obsidian plugins needed).
 
 - **Single Source of Truth in Nektar:** Notes, `> [!LOCK]` **Locked Vault** secrets, Git branches/time-travel, and Rules all live locally in Nektar — never duplicated across Hermes or Obsidian.
 - **Zero-Plugin Obsidian Integration:** Run `/nektar connect` to auto-discover your existing Obsidian vaults (`obsidian.json`). Notes move through fragment-first `ingest` / `materialize` (`[[wikilinks]]`, graph, and redacted `> [!LOCKED]` placeholder stubs work natively), while active formal rules are mirrored automatically as a read-only view in `_nektar/ACTIVE_RULES.md`.
@@ -14,7 +14,7 @@ One install (`hermes plugins install kryptokrates/nektar-hermes --enable`) gives
 
 1. **`/nektar` Slash Command** (works across Desktop, CLI, TUI, Telegram, Discord, and Slack with zero LLM tokens):
    - Type `/nektar` for an interactive clickable menu, or run instant local subcommands: `/nektar connect` (starts Nektar, links Memory MCP & auto-discovers Obsidian vaults), `/nektar status`, `/nektar list`, `/nektar sync` (`pair`, `join`, `now`, `mode`, `revoke`), `/nektar hubs`, `/nektar show <name>`, `/nektar verify <nektarr1...>`, `/nektar share <nektarr1...>` (zero-upload offline browser proof link), `/nektar start`, `/nektar doctor`, `/nektar examples`.
-2. **3 Built-in Rules Tools** (talk only to your local `nektar` daemon on `127.0.0.1`, paired with the 6 Brain MCP tools `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`):
+2. **3 Built-in Rules Tools** (talk only to your local `nektar` daemon on `127.0.0.1`, paired with the 6 Memory MCP tools `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`):
    - `nektar_rules` — list or inspect rulebooks, save structured facts and deterministic rules across `public` / `working_memory` zones, or export scoped `.zip` snapshots.
    - `nektar_adjudicate` — check 1..32 questions at once (`PROVEN` / `DENIED` / `UNPROVABLE`) with offline-verifiable receipts.
    - `nektar_verify` — verify any `nektarr1.*` receipt token, PR proof Markdown block, `.receipt.json` file, or offline `.zip` rulebook snapshot.
@@ -56,10 +56,10 @@ One install (`hermes plugins install kryptokrates/nektar-hermes --enable`) gives
 ## What to Know Before You Install
 
 - **Mainnet funds & safety:** Paid queries to other people's Live Oracles and direct on-chain timestamps on the `main` network spend real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is empty). Every action that can spend money, write to the blockchain, publish an offer, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
-- **Network traffic:** The plugin itself only talks to your own machine (`127.0.0.1` / `localhost`). The local `nektar` binary connects to `https://overlay.nektar.run` and `https://overlay2.nektar.run` for rulebook discovery and timestamps, and verifies `nektarr1.*` receipts, `.proof.html` Proof Cards, and `.zip` Brain-Packs 100% offline via local `/v1/verify`.
+- **Network traffic:** The plugin itself only talks to your own machine (`127.0.0.1` / `localhost`). The local `nektar` binary connects to `https://overlay.nektar.run` and `https://overlay2.nektar.run` for rulebook discovery and timestamps, and verifies `nektarr1.*` receipts, `.proof.html` Proof Cards, and `.zip` Memory-Packs 100% offline via local `/v1/verify`.
 - **Local processes & credentials:** Optionally invokes your local `nektar` binary for tool gating using a minimal environment that never includes your Hermes LLM API keys. Reads/writes only `~/.hermes/nektar.json`, `~/.hermes/state/nektar-gate.jsonl`, `~/.nektar/`, and `~/.config/nektar/creds/hermes.cred.json`. Never reads Hermes `auth.json` or `.env`.
 - **No self-updater, no telemetry:** Updates arrive only through Hermes plugin updates (`hermes plugins update nektar`). Optional Docker usage in `install.mjs` is pinned by exact `@sha256:` image digest (never `:latest`).
-- **Works with any memory provider:** Pure standalone plugin — works alongside built-in Hermes memory and connects to your local `nektar-memory` Brain (`:18422`).
+- **Works with any memory provider:** Pure standalone plugin — works alongside built-in Hermes memory and connects to your local `nektar-memory` (`:18422`).
 
 ## Tests & Validation
 
