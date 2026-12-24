@@ -78,7 +78,7 @@ _MENU_CHOICES: list[dict[str, str]] = [
     {"value": "status", "label": "Status & Rules", "description": "Nektar engine, Rules, Memory & wallet"},
     {"value": "rules", "label": "Active Rules", "description": "Inspect active pre-tool rules in plain English"},
     {"value": "ask", "label": "Search Memory", "description": "Search verified agent fixes & notes (~10 ms, 0 LLM tokens)"},
-    {"value": "proof", "label": "1-Click Proof Card", "description": "Export a self-verifying offline .proof.html Proof Card"},
+    {"value": "proof", "label": "Offline Proof Bundle", "description": "Export a signed offline .zip proof bundle (verify in local Nektar app)"},
     {"value": "handoff", "label": "Agent Handoff Packet", "description": "Build a compact secret-safe context packet to switch agents"},
     {"value": "list", "label": "Rules & Spaces", "description": "List local Rules & connected Memory Spaces"},
     {"value": "sync", "label": "Multi-device sync", "description": "Sync across laptops (0 sats, E2E encrypted)"},
@@ -125,12 +125,12 @@ def _format_help() -> str:
         "- `/nektar protect [status|on|off|strict|freeze <dir>|unfreeze]` — Inspect or control pre-tool Rules\n"
         "- `/nektar ask <query>` — Search verified agent fixes & notes (~10 ms)\n"
         "- `/nektar fragment|lineage|backlinks <space#seq>` — Inspect a Memory Fragment, its lineage, or backlinks\n"
-        "- `/nektar proof` — Export your latest self-verifying offline `.proof.html` Proof Card\n"
+        "- `/nektar proof` — Export your latest signed offline `.zip` proof bundle (verify in local Nektar app)\n"
         "- `/nektar handoff` — Generate a compact, secret-safe context packet to switch agents mid-task\n"
         "- `/nektar undo` — Cancel a recent auto-saved memory inside the 5-minute pre-anchor window\n"
         "- `/nektar list` *(alias: `bücher`)* — List your saved local Rules & connected Memory Spaces\n"
         "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a receipt token offline\n"
-        "- `/nektar share [nektarr1...]` — Save an offline `.proof.html` Proof Card or standalone `.receipt.json` file\n"
+        "- `/nektar share [nektarr1...]` — Save a signed offline `.zip` proof bundle or standalone `.receipt.json` file\n"
         "- `/nektar connect` — Link local `nektar-memory` MCP (`:18422`) with zero duplicate tools\n"
         "- `/nektar sync` — Multi-device real-time sync (`sync pair`, `sync join <code...>`, `sync now`, `sync revoke <device>`)\n"
         "- `/nektar hubs` *(alias: `experten`)* — Discover public expert Rules on Nektar Hubs\n"
@@ -807,12 +807,12 @@ def _cmd_proof_cli(
 ) -> str:
     out_dir = Path.home() / ".nektar" / "proofs"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_file = out_dir / "latest.proof.html"
+    out_file = out_dir / "latest.zip"
     ok, out = _run_local_nektar_cli(["share", "-out", str(out_file)], cfg, env_fn=env_fn, timeout_s=15.0)
     if ok:
         return (
-            f"**Self-Verifying Offline Proof Card Ready:** `{out_file}`\n"
-            f"- Anyone can open `{out_file}` in a browser or run `nektar verify \"{out_file}\"` 100% offline.\n"
+            f"**Signed Offline Proof Bundle Ready:** `{out_file}`\n"
+            f"- Open `{out_file}` in the local Nektar app or run `nektar verify \"{out_file}\"` 100% offline.\n"
             + (f"\n```text\n{out}\n```" if out else "")
         )
     return out
@@ -847,7 +847,7 @@ def _cmd_share(
             tok = "nektarr1." + tok.split(marker, 1)[1]
             break
     if not tok.startswith(_TOKEN_PREFIX):
-        return "Usage: `/nektar share` (for latest `.proof.html` Proof Card) or `/nektar share <nektarr1...>` (to export a standalone offline `.receipt.json` file)."
+        return "Usage: `/nektar share` (for latest signed `.zip` proof bundle) or `/nektar share <nektarr1...>` (to export a standalone offline `.receipt.json` file)."
     base_url, _ = discover_loopback_daemon(cfg)
     if not base_url:
         return "Refusing non-loopback `server_url`. Nektar only talks to local `127.0.0.1` / `localhost`."
