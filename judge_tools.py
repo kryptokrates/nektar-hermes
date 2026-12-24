@@ -237,7 +237,7 @@ def mainnet_approval_reason(tool_name: str, tool_args: dict[str, Any]) -> Option
         space = str(args.get("space") or args.get("ledger") or "default")
         if args.get("anchor") is True:
             return (
-                f"Anchor Nektar Law Book in space '{space}' on BSV. "
+                f"Anchor Nektar Rules in space '{space}' on BSV. "
                 "Direct on-chain anchoring spends real BSV satoshis on the main network when funded."
             )
         if action in _PAID_OR_CHAIN_LEDGER_ACTIONS:
@@ -247,7 +247,7 @@ def mainnet_approval_reason(tool_name: str, tool_args: dict[str, Any]) -> Option
             )
         if action == "deploy_rulebook" and (args.get("anchorAfter") is True or args.get("publishOffer") is True):
             return (
-                f"Deploy Nektar Law Book in space '{space}' with on-chain anchoring or public Hub publishing. "
+                f"Deploy Nektar Rules in space '{space}' with on-chain anchoring or public Hub publishing. "
                 "On the main network this can spend real BSV satoshis or expose a public Hub offer."
             )
         return None
@@ -663,7 +663,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "rules",
         "timeout_s": 45.0,
         "description": (
-            "List and inspect local Nektar Law Books by space (action=list|schema|state|transitions|export_zip), "
+            "List and inspect local Nektar Rules by space (action=list|schema|state|transitions|export_zip), "
             "or save structured facts and deterministic rules (action=add_facts|add_rules) across plain-English Access Zones: "
             'zone="public" (safe to share & base bans), zone="working_memory" (private across local agents), or zone="locked_vault".'
         ),
@@ -673,9 +673,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "action": {
                     "type": "string",
                     "enum": ["list", "status", "schema", "state", "transitions", "add_facts", "add_rules", "export_zip", "discover_offers"],
-                    "description": "Law Book operation (default: list, or add_facts/add_rules when atoms/rules are provided)",
+                    "description": "Rules operation (default: list, or add_facts/add_rules when atoms/rules are provided)",
                 },
-                "space": {"type": "string", "description": "Space name (holds the Law Book rules; default: default)"},
+                "space": {"type": "string", "description": "Space name (holds the Rules; default: default)"},
                 "zone": {
                     "type": "string",
                     "enum": ["public", "working_memory", "locked_vault"],
@@ -725,14 +725,14 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "adjudicate",
         "timeout_s": 45.0,
         "description": (
-            "Check 1..32 questions against a Space's Nektar Law Book returning strictly PROVEN, DENIED, or UNPROVABLE "
+            "Check 1..32 questions against a Space's Nektar Rules returning strictly PROVEN, DENIED, or UNPROVABLE "
             "with an offline-verifiable receiptToken and verifyUrl. Supports queries[] batching, temporary per-check "
             "queryFacts (input_*/req_*/case_*), prohibitionQueryAtom, and maxZone caps."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "space": {"type": "string", "description": "Space name (holds the Law Book rules; default: default)"},
+                "space": {"type": "string", "description": "Space name (holds the Rules; default: default)"},
                 "queryAtom": {"type": "string", "description": 'Ground query WITHOUT variables or trailing dot (omit when using queries[])'},
                 "prohibitionQueryAtom": {"type": "string", "description": "Optional ground ban check returning DENIED when triggered"},
                 "queryFacts": {
@@ -742,7 +742,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 },
                 "queries": {
                     "type": "array",
-                    "description": "Batch 1..32 checks against the same Law Book in ONE call",
+                    "description": "Batch 1..32 checks against the same Rules in ONE call",
                     "items": {
                         "type": "object",
                         "required": ["queryAtom"],
@@ -764,7 +764,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "verify",
         "timeout_s": 20.0,
         "description": (
-            "Verify single or batched nektarr1.* / nektarp1.* receipt tokens (across Memory spaces and Law Books), "
+            "Verify single or batched nektarr1.* / nektarp1.* receipt tokens (across Memory spaces and Rules), "
             "PR proof markdown blocks, standalone .receipt.json files, or offline signed .zip snapshots."
         ),
         "parameters": {
@@ -775,37 +775,12 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "tokens": {"type": "array", "items": {"type": "string"}, "description": "Batch up to 32 tokens"},
                 "markdown": {"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* tokens"},
                 "bundle": {"type": "object", "description": "Standalone .receipt.json AuditBundle"},
-                "zipBase64": {"type": "string", "description": "Base64 signed .zip Law Book archive"},
+                "zipBase64": {"type": "string", "description": "Base64 signed .zip Rules archive"},
                 "queryAtom": {"type": "string", "description": "Optional queryAtom for offline .zip replay"},
             },
         },
     },
 ]
-
-
-def _best_effort_refresh_vault_mirrors(cfg: dict[str, Any]) -> None:
-    try:
-        _ov_mod = sys.modules.get("nektar_hermes_obsidian_vaults")
-        if _ov_mod is None:
-            try:
-                from . import obsidian_vaults as _ov_mod  # type: ignore[no-redef]
-            except ImportError:
-                try:
-                    import obsidian_vaults as _ov_mod  # type: ignore[no-redef]
-                except ImportError:
-                    import importlib.util as _ilu
-                    _ov_spec = _ilu.spec_from_file_location(
-                        "nektar_hermes_obsidian_vaults",
-                        Path(__file__).resolve().parent / "obsidian_vaults.py",
-                    )
-                    if _ov_spec and _ov_spec.loader:
-                        _ov_mod = _ilu.module_from_spec(_ov_spec)
-                        sys.modules[_ov_spec.name] = _ov_mod
-                        _ov_spec.loader.exec_module(_ov_mod)
-        if _ov_mod is not None and hasattr(_ov_mod, "refresh_vault_rule_mirrors"):
-            _ov_mod.refresh_vault_rule_mirrors(cfg)
-    except Exception:  # noqa: BLE001
-        pass
 
 
 def register_nektar_tools(
@@ -828,13 +803,7 @@ def register_nektar_tools(
                 merged.update(kwargs)
                 cfg = load_config_fn()
                 if ep == "rules":
-                    res_rules = _handle_nektar_rules(merged, cfg, t_s)
-                    act = str(merged.get("action") or "").strip().lower()
-                    if act in ("add_facts", "add_rules", "deploy_rulebook", "setup_rulebook", "import_zip", "rotate_epoch", "set_domains") or (
-                        not act and (merged.get("atoms") or merged.get("rules") or merged.get("entries"))
-                    ):
-                        _best_effort_refresh_vault_mirrors(cfg)
-                    return res_rules
+                    return _handle_nektar_rules(merged, cfg, t_s)
                 if ep == "adjudicate" and merged.get("offerId") and not str(merged.get("hubUrl") or "").strip():
                     resolved_hub = _resolve_offer_hub_url(str(merged.get("offerId") or ""), cfg)
                     if resolved_hub:

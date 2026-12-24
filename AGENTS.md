@@ -11,5 +11,5 @@
 
 ## 2. Verification Gates
 
-- `python -m unittest -v test_nektar_hermes.py tests/test_receipt_guard.py tests/test_schema_prefetch.py tests/test_judge_tools.py tests/test_slash_command.py tests/test_obsidian_vaults.py`
+- `python -m unittest -v test_nektar_hermes.py tests/test_receipt_guard.py tests/test_schema_prefetch.py tests/test_judge_tools.py tests/test_slash_command.py`
 - `node .agents/skills/spec-delta/scripts/spec-delta-scanner.mjs . --with-siblings`

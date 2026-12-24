@@ -5,7 +5,7 @@ Registers a single top-level slash command (`/nektar`) across every Hermes surfa
 
 Security & UX invariants:
 1. Strictly read-only & loopback-only (`127.0.0.1` / `localhost`): never spends satoshis,
-   never mutates rulebooks, never exposes Locked Vault private secrets (`show` caps at Working Memory).
+   never mutates Rules, never exposes Locked Vault private secrets (`show` caps at Working Memory).
 2. Zero LLM latency & zero token cost for instant lookups (`status`, `list`, `hubs`, `show`,
    `verify`, `examples`, `help`).
 3. Interactive native picker (`ctx.ask_choice`) when invoked bare (`/nektar`), degrading
@@ -47,11 +47,6 @@ try:
         install_command_for_os,
     )
     from .receipt_guard import discover_loopback_memory_daemon, verify_receipt_token
-    from .obsidian_vaults import (
-        attach_obsidian_vault,
-        discover_obsidian_vaults,
-        list_attached_vaults,
-    )
 except ImportError:
     try:
         from judge_tools import (  # type: ignore[no-redef]
@@ -63,15 +58,9 @@ except ImportError:
             install_command_for_os,
         )
         from receipt_guard import discover_loopback_memory_daemon, verify_receipt_token  # type: ignore[no-redef]
-        from obsidian_vaults import (  # type: ignore[no-redef]
-            attach_obsidian_vault,
-            discover_obsidian_vaults,
-            list_attached_vaults,
-        )
     except ImportError:
         _jt = _load_sibling_module("judge_tools", "nektar_hermes_judge_tools")
         _rg = _load_sibling_module("receipt_guard", "nektar_hermes_receipt_guard")
-        _ov = _load_sibling_module("obsidian_vaults", "nektar_hermes_obsidian_vaults")
         call_nektar_get = _jt.call_nektar_get
         call_nektar_post = _jt.call_nektar_post
         discover_loopback_daemon = _jt.discover_loopback_daemon
@@ -80,23 +69,20 @@ except ImportError:
         install_command_for_os = _jt.install_command_for_os
         discover_loopback_memory_daemon = _rg.discover_loopback_memory_daemon
         verify_receipt_token = _rg.verify_receipt_token
-        attach_obsidian_vault = _ov.attach_obsidian_vault
-        discover_obsidian_vaults = _ov.discover_obsidian_vaults
-        list_attached_vaults = _ov.list_attached_vaults
 
 _VALID_SHARD_RE = re.compile(r"^[A-Za-z0-9._/-]{1,80}$")
 _TOKEN_PREFIX = "nektarr1."
 _SYNC_TOKEN_PREFIX = "nektarsync1."
 
 _MENU_CHOICES: list[dict[str, str]] = [
-    {"value": "status", "label": "Status & Safety Shield", "description": "Nektar engine, Safety Shield, Memory & wallet"},
-    {"value": "rules", "label": "Active Safety Rules", "description": "Inspect active pre-tool safety rules in plain English"},
+    {"value": "status", "label": "Status & Rules", "description": "Nektar engine, Rules, Memory & wallet"},
+    {"value": "rules", "label": "Active Rules", "description": "Inspect active pre-tool rules in plain English"},
     {"value": "ask", "label": "Search Memory", "description": "Search verified agent fixes & notes (~10 ms, 0 LLM tokens)"},
     {"value": "proof", "label": "1-Click Proof Card", "description": "Export a self-verifying offline .proof.html Proof Card"},
     {"value": "handoff", "label": "Agent Handoff Packet", "description": "Build a compact secret-safe context packet to switch agents"},
-    {"value": "list", "label": "Rulebooks & Spaces", "description": "List local Rulebooks & connected Memory Spaces"},
+    {"value": "list", "label": "Rules & Spaces", "description": "List local Rules & connected Memory Spaces"},
     {"value": "sync", "label": "Multi-device sync", "description": "Sync across laptops (0 sats, E2E encrypted)"},
-    {"value": "hubs", "label": "Find public experts", "description": "Optional paid expert rulebooks on Nektar Hubs"},
+    {"value": "hubs", "label": "Find public experts", "description": "Optional paid expert Rules on Nektar Hubs"},
     {"value": "help", "label": "All /nektar commands", "description": "Show subcommands including protect, undo, verify & sync"},
 ]
 
@@ -134,21 +120,21 @@ def _format_help() -> str:
     return (
         "**Nektar (`/nektar`) — Instant local commands (0 LLM tokens):**\n"
         "- `/nektar` — Open interactive menu\n"
-        "- `/nektar status` — Engine health (Judge + Memory), Safety Shield, network & wallet\n"
-        "- `/nektar rules` — Read active Safety Shield rules in plain English (`/nektar show <name>` for a specific rulebook)\n"
-        "- `/nektar protect [status|on|off|strict|freeze <dir>|unfreeze]` — Inspect or control pre-tool Safety Shield\n"
+        "- `/nektar status` — Engine health (Rules + Memory), network & wallet\n"
+        "- `/nektar rules` — Read active Rules in plain English (`/nektar show <name>` for a specific Space)\n"
+        "- `/nektar protect [status|on|off|strict|freeze <dir>|unfreeze]` — Inspect or control pre-tool Rules\n"
         "- `/nektar ask <query>` — Search verified agent fixes & notes (~10 ms)\n"
         "- `/nektar proof` — Export your latest self-verifying offline `.proof.html` Proof Card\n"
         "- `/nektar handoff` — Generate a compact, secret-safe context packet to switch agents mid-task\n"
         "- `/nektar undo` — Cancel a recent auto-saved memory inside the 5-minute pre-anchor window\n"
-        "- `/nektar list` *(alias: `bücher`)* — List your saved local rulebooks & connected Memory Spaces\n"
+        "- `/nektar list` *(alias: `bücher`)* — List your saved local Rules & connected Memory Spaces\n"
         "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a receipt token offline\n"
         "- `/nektar share [nektarr1...]` — Save an offline `.proof.html` Proof Card or standalone `.receipt.json` file\n"
         "- `/nektar connect` — Link local `nektar-memory` MCP (`:18422`) with zero duplicate tools\n"
         "- `/nektar sync` — Multi-device real-time sync (`sync pair`, `sync join <code...>`, `sync now`, `sync revoke <device>`)\n"
-        "- `/nektar hubs` *(alias: `experten`)* — Discover public expert rulebooks on Nektar Hubs\n"
+        "- `/nektar hubs` *(alias: `experten`)* — Discover public expert Rules on Nektar Hubs\n"
         "- `/nektar start` · `/nektar doctor` — Start the local daemon or run a full health check\n"
-        "- `/nektar examples` — Everyday chat prompts for notes, `[!LOCK]` secrets, and hard rules\n\n"
+        "- `/nektar examples` — Everyday chat prompts for notes, `[!LOCK]` secrets, and Rules\n\n"
         "To create rules, check actions with receipts, or save notes, just ask directly in normal chat."
     )
 
@@ -159,7 +145,7 @@ def _format_examples() -> str:
         '1. **Save a rule:** *"Save a vacation rule in Nektar: max 150 Euro per day, and gambling is strictly forbidden."*\n'
         '2. **Check with receipt:** *"Can I pay 60 Euro for dinner today, and what about 20 Euro at a casino? Check with Nektar."*\n'
         '3. **Consult a public expert:** *"Find medical or outdoor experts on Nektar Hubs and check my case."*\n'
-        '4. **Share your own rulebook:** *"Publish my vacation rulebook on Nektar for 10 sats per question."*\n\n'
+        '4. **Share your own Rules:** *"Publish my vacation rules on Nektar for 10 sats per question."*\n\n'
         "Tip: Run `/nektar verify <nektarr1...>` anytime to verify a receipt instantly."
     )
 
@@ -190,7 +176,7 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
     confirmed = status.get("confirmedSats")
     fund_addr = str(status.get("fundAddress") or "").strip()
     if cfg.get("gate_disarmed"):
-        gate_mode = "disarmed (run `/nektar protect on` to arm Safety Shield)"
+        gate_mode = "disarmed (run `/nektar protect on` to arm Rules)"
     elif cfg.get("gate_armed"):
         gate_mode = f"armed ({cfg.get('mode', 'guardrail')} pre-tool gate · shard `{cfg.get('ledger') or 'safety'}`)"
     else:
@@ -200,7 +186,7 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
         f"**Nektar Status** (`{base_url}`)",
         f"- **Rules:** Online (`v{version}`)",
         f"- **Network:** {net_label}" + (f" (block height {height})" if isinstance(height, int) and height > 0 else ""),
-        f"- **Local rulebooks:** {len(shards)} *(run `/nektar list` to view)*",
+        f"- **Local Rules:** {len(shards)} *(run `/nektar list` to view)*",
     ]
     if companion.get("connected"):
         comp_ver = str(companion.get("version") or "1.1.4")
@@ -208,10 +194,6 @@ def _cmd_status(cfg: dict[str, Any]) -> str:
         judge_link = companion.get("judge") if isinstance(companion.get("judge"), dict) else {}
         bridge_note = " · Judge bridge OK" if judge_link.get("connected") else ""
         lines.append(f"- **Memory Companion:** Connected (`v{comp_ver}` · `{comp_url}`{bridge_note})")
-        attached = list_attached_vaults(cfg)
-        if attached:
-            v_str = ", ".join(f"`{v.get('space', '?')}` (`{v.get('path', '')}`)" for v in attached[:5])
-            lines.append(f"- **Obsidian Vaults ({len(attached)}):** {v_str} *(live sync + `_nektar/ACTIVE_RULES.md` mirror)*")
     else:
         lines.append("- **Memory Companion:** Offline *(run `/nektar connect` to start & link automatically)*")
     if isinstance(bal, int):
@@ -236,8 +218,8 @@ def _cmd_list(cfg: dict[str, Any]) -> str:
     sections: list[str] = []
     if not user_shards:
         sections.append(
-            "**Local Nektar Rulebooks (0)**\n"
-            "No rulebooks saved yet. Just describe a rule in normal chat and I'll save it for you."
+            "**Local Nektar Rules (0)**\n"
+            "No Rules saved yet. Just describe a rule in normal chat and I'll save it for you."
         )
     else:
         max_show = 40
@@ -245,9 +227,9 @@ def _cmd_list(cfg: dict[str, Any]) -> str:
         items = ", ".join(f"`{name}`" for name in shown)
         extra = f"\n… and {len(user_shards) - max_show} more." if len(user_shards) > max_show else ""
         sections.append(
-            f"**Local Nektar Rulebooks ({len(user_shards)}):**\n"
+            f"**Local Nektar Rules ({len(user_shards)}):**\n"
             f"{items}{extra}\n"
-            "Inspect public rules of any rulebook with `/nektar show <name>`."
+            "Inspect public rules of any Space with `/nektar show <name>`."
         )
 
     comp_spaces = _parse_json_dict(call_nektar_get("/v1/companion/memory/spaces", cfg, timeout_s=3.0))
@@ -317,7 +299,7 @@ def _cmd_hubs(cfg: dict[str, Any]) -> str:
         hub_text = ", ".join(hubs) if hubs else "default Nektar Hubs"
         return f"**Public Nektar Hub Offers ({net_label})**\nNo active offers found on {hub_text} right now."
 
-    lines = [f"**Public Expert Rulebooks on Nektar {net_label} Hubs ({len(offers)} found):**"]
+    lines = [f"**Public Expert Rules on Nektar {net_label} Hubs ({len(offers)} found):**"]
     for idx, entry in enumerate(offers[:20], start=1):
         if not isinstance(entry, dict):
             continue
@@ -353,9 +335,9 @@ def _access_zone_badge(tier_key: Any) -> str:
 def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
     clean = (name or "").strip().strip("`'\"")
     if not clean:
-        return "Usage: `/nektar show <rulebook-name>` (run `/nektar list` to see available names)."
+        return "Usage: `/nektar show <space-name>` (run `/nektar list` to see available names)."
     if clean.startswith("__") or ".." in clean or not _VALID_SHARD_RE.match(clean):
-        return f"Invalid rulebook name `{clean}`."
+        return f"Invalid Rules name `{clean}`."
 
     base_url, _ = discover_loopback_daemon(cfg)
     if not base_url:
@@ -364,7 +346,7 @@ def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
     path = f"/v1/lawbook/{quote(clean, safe='')}/schema?maxTier=25"
     data = _parse_json_dict(call_nektar_get(path, cfg, timeout_s=8.0))
     if not data or data.get("ok") is False or data.get("error"):
-        err = str((data or {}).get("error") or "could not load rulebook")
+        err = str((data or {}).get("error") or "could not load Rules")
         return f"Could not inspect `{clean}`: {err}"
 
     fact_count = data.get("factCount", 0)
@@ -374,7 +356,7 @@ def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
     rules_by_tier = data.get("rulesByTier") if isinstance(data.get("rulesByTier"), dict) else {}
 
     lines = [
-        f"**Rulebook `{clean}`** *(Public & Working Memory view; Locked Vault secrets stay hidden)*",
+        f"**Rules `{clean}`** *(Public & Working Memory view; Locked Vault secrets stay hidden)*",
         f"- **Saved:** {fact_count} facts · {rule_count} rules",
     ]
     if prohibitions:
@@ -424,7 +406,7 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
             f"- **Reason:** {res.reason}\n"
             f"- **Inspect locally:** http://127.0.0.1:18420/v1/verify/{res.token}\n"
             f"- **Share offline:** run `/nektar share {res.token}` to export a standalone `.receipt.json` file\n"
-            "_Note: Proofs show a record was committed, unaltered, and derivable from the locked rulebook — not that external facts are objectively true._"
+            "_Note: Proofs show a record was committed, unaltered, and derivable from the locked Rules — not that external facts are objectively true._"
         )
     return (
         f"**Receipt Verification: INVALID ({res.verdict.upper()})**\n"
@@ -648,7 +630,7 @@ def _cmd_doctor(cfg: dict[str, Any]) -> str:
         conflicts = len(sync_st.get("conflicts") or [])
         last_err = sync_st.get("lastError")
         if conflicts == 0 and not last_err:
-            lines.append(f"- **Multi-Device Sync:** OK ({direct_cnt} direct P2P peer(s) · {sync_st.get('syncedShards', 0)} rulebooks · 0 conflicts)")
+            lines.append(f"- **Multi-Device Sync:** OK ({direct_cnt} direct P2P peer(s) · {sync_st.get('syncedShards', 0)} synced Space(s) · 0 conflicts)")
         else:
             lines.append(f"- **Multi-Device Sync:** Attention ({conflicts} conflict(s), notice: `{last_err or 'none'}`)")
     else:
@@ -765,7 +747,7 @@ def _upsert_minimal_yaml_fallback(cfg_path: Path, mem_url: str, env_key: str) ->
 
 
 def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
-    """Start Nektar (Judge + Memory), register Hermes MCP cleanly, and optionally attach an Obsidian vault."""
+    """Start Nektar (Judge + Memory) and register Hermes MCP cleanly."""
     base_url, _ = discover_loopback_daemon(cfg)
     mem_url, mem_token = discover_loopback_memory_daemon(cfg)
     if not mem_url:
@@ -850,82 +832,9 @@ def _cmd_connect(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
     lines = [
         f"**Connected Hermes to Nektar (`{mem_url}/mcp` + Rules)!**",
         "- Exposed Memory tools: `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`",
-        "- Unified `nektar_verify` handles both Law Books and Memory Spaces.",
+        "- Unified `nektar_verify` handles both Rules and Memory Spaces.",
     ]
-    vault_note = _maybe_attach_or_suggest_obsidian_vault(cfg, rest=rest, ctx=ctx)
-    if vault_note:
-        lines.append(vault_note)
     return "\n".join(lines)
-
-
-def _maybe_attach_or_suggest_obsidian_vault(cfg: dict[str, Any], rest: str = "", ctx: Any = None) -> str:
-    explicit_path = (rest or "").strip().strip("'\"`")
-    selected_path = ""
-    if explicit_path:
-        selected_path = explicit_path
-    else:
-        attached = list_attached_vaults(cfg)
-        attached_norm = {
-            (str(Path(str(v.get("path") or "")).resolve()).lower() if os.name == "nt" else str(Path(str(v.get("path") or "")).resolve()))
-            for v in attached if v.get("path")
-        }
-        discovered = discover_obsidian_vaults()
-        unattached = [
-            v for v in discovered
-            if (str(Path(v["path"]).resolve()).lower() if os.name == "nt" else str(Path(v["path"]).resolve())) not in attached_norm
-        ]
-        ask_fn = getattr(ctx, "ask_choice", None) if ctx is not None else None
-        if unattached and callable(ask_fn):
-            choices = [
-                {
-                    "value": v["path"],
-                    "label": f"Connect Obsidian vault '{v['name']}'",
-                    "description": f"{v['path']} (0 Obsidian plugins · live sync + read-only ACTIVE_RULES.md)",
-                }
-                for v in unattached[:6]
-            ]
-            choices.append({
-                "value": "__skip__",
-                "label": "Skip folder sync for now",
-                "description": "Use Nektar in chat-only mode (can connect any folder later)",
-            })
-            try:
-                picked = ask_fn("Found Obsidian vault(s) on this computer. Connect one to Nektar?", choices)
-                if picked and str(picked) != "__skip__":
-                    selected_path = str(picked)
-            except Exception:  # noqa: BLE001
-                selected_path = ""
-        elif unattached:
-            suggestions = "\n".join(
-                f"  - **{v['name']}**: `/nektar connect \"{v['path']}\"`" for v in unattached[:4]
-            )
-            return f"- **Detected Obsidian Vault(s) (0 plugins needed):**\n{suggestions}"
-        elif attached:
-            names = ", ".join(f"`{v.get('space', '?')}` (`{v.get('path', '')}`)" for v in attached[:4])
-            return f"- **Active Obsidian Vault Sync:** {names}"
-
-    if not selected_path:
-        return ""
-    res = attach_obsidian_vault(selected_path, cfg)
-    if not res.get("ok"):
-        return f"- **Vault attach notice:** {res.get('error') or 'could not attach folder'}"
-    detail = res.get("result") if isinstance(res.get("result"), dict) else {}
-    vinfo = detail.get("vault") if isinstance(detail.get("vault"), dict) else {}
-    mirror = str(detail.get("rulesMirror") or "_nektar/ACTIVE_RULES.md")
-    vpath = str(vinfo.get("path") or selected_path)
-    out_lines = [
-        f"- **Obsidian Vault Connected (0 plugins needed):** `{vpath}` → Space `{vinfo.get('space') or 'default'}`",
-        f"  - Fragment-first Markdown & `> [!LOCK]` encryption active; read-only active rules view written to `{mirror}`.",
-    ]
-    if detail.get("pluginInstalled"):
-        out_lines.append(
-            f"  - Native Obsidian plugin installed & enabled in `{detail.get('pluginDir')}` (reload Obsidian to activate in-RAM Locked Vault cards & sidebar)."
-        )
-    else:
-        out_lines.append(
-            f'  - Optional native Obsidian UI plugin (in-RAM `[!LOCKED]` reveal & sidebar): `npx --yes github:kryptokrates/nektar-obsidian "{vpath}"`'
-        )
-    return "\n".join(out_lines)
 
 
 def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
@@ -951,7 +860,7 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
         if not st.get("paired"):
             return (
                 "**Nektar Multi-Device Sync (Not Paired Yet)**\n"
-                "Sync all your rulebooks automatically between laptops in real time (**0 sats**, end-to-end encrypted):\n"
+                "Sync all your Rules automatically between laptops in real time (**0 sats**, end-to-end encrypted):\n"
                 "1. Run `/nektar sync pair` on this laptop to get a 10-minute pairing code.\n"
                 "2. Paste `/nektar sync join <code...>` on your second laptop."
             )
@@ -973,7 +882,7 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
             f"- **State:** {live} · Epoch `{st.get('epoch', 1)}` · Mode `{st.get('transport', 'auto')}`",
             f"- **Traffic:** Direct P2P `{_fmt_bytes(direct_sent)}` sent / `{_fmt_bytes(direct_recv)}` recv · Hub fallback `{_fmt_bytes(hub_sent)}` sent",
             f"- **Rendezvous Hub:** `{hub_url or 'LAN-only (no Hub)'}`",
-            f"- **Synced rulebooks:** {st.get('syncedShards', 0)} · **Devices:** {len(devices)}",
+            f"- **Synced Spaces:** {st.get('syncedShards', 0)} · **Devices:** {len(devices)}",
         ]
         p2p_peers_by_dev = {}
         p2p_peers_by_pub = {}
@@ -1042,7 +951,7 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
         return (
             "**Paired & Live Multi-Device Sync Active!**\n"
             f"- **Hub:** `{hub_url or 'default'}` (0 sats, E2E encrypted)\n"
-            f"- **Synced rulebooks ({len(applied)}):** {shard_list}\n"
+            f"- **Synced Spaces ({len(applied)}):** {shard_list}\n"
             "Any new rule or fact saved on either laptop now syncs automatically in real time."
         )
 
@@ -1056,7 +965,7 @@ def _cmd_sync(rest: str, cfg: dict[str, Any]) -> str:
         applied = res.get("appliedShards") if isinstance(res.get("appliedShards"), list) else []
         return (
             f"**Sync Complete** (`{res.get('activeHub') or 'Hub'}`)\n"
-            f"- Pushed **{pushed}** rulebook update(s) · Pulled **{pulled}** frame(s) · Applied **{len(applied)}** rulebook(s)."
+            f"- Pushed **{pushed}** update(s) · Pulled **{pulled}** frame(s) · Applied **{len(applied)}** Space(s)."
         )
 
     if sub in ("revoke", "sperren"):
@@ -1147,7 +1056,7 @@ def handle_nektar_command(
         return _cmd_share(rest, cfg, env_fn=env_fn)
     if cmd in ("start", "up", "boot"):
         return _cmd_start(cfg)
-    if cmd in ("connect", "link-memory", "verbinden", "vault", "obsidian"):
+    if cmd in ("connect", "link-memory", "verbinden"):
         return _cmd_connect(cfg, rest=rest, ctx=ctx)
     if cmd in ("doctor", "diagnose", "checkup"):
         return _cmd_doctor(cfg)
@@ -1184,7 +1093,7 @@ def register_nektar_command(
     reg(
         "nektar",
         _handler,
-        description="Nektar Safety Shield, Memory, Proof Cards, Sync & Receipts (status | rules | protect | ask | proof | handoff | list | verify)",
+        description="Nektar Rules, Memory, Proof Cards, Sync & Receipts (status | rules | protect | ask | proof | handoff | list | verify)",
         args_hint="[status|rules|protect|ask <query>|proof|handoff|undo|list|sync|verify <nektarr1...>]",
         argument_mode="mixed",
     )

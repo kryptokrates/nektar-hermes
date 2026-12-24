@@ -425,8 +425,6 @@ class TestNektarHermesPlugin(unittest.TestCase):
             mock.patch.object(sc, "discover_loopback_memory_daemon", return_value=("http://127.0.0.1:18422", "mtok")),
             mock.patch.object(sc, "call_nektar_get", side_effect=fake_judge_get),
             mock.patch.object(sc, "_call_memory_get", side_effect=fake_mem_get),
-            mock.patch.object(sc, "list_attached_vaults", return_value=[]),
-            mock.patch.object(sc, "discover_obsidian_vaults", return_value=[]),
             mock.patch.object(sc, "_hermes_home_dir", return_value=Path(tmp)),
         ):
             cfg_file = Path(tmp) / "config.yaml"

@@ -79,7 +79,7 @@ class _FakeNektarSlashHandler(BaseHTTPRequestHandler):
                 "version": "1",
                 "receiptToken": "nektarr1.ValidToken1234567890",
                 "verdict": "PROVEN",
-                "answer": "Allowed by rulebook.",
+                "answer": "Allowed by Rules.",
             }
         elif self.path == "/v1/sync/status":
             payload = {
@@ -270,7 +270,7 @@ class TestNektarSlashCommand(unittest.TestCase):
         self.assertIn("Mainnet", st)
         self.assertIn("980235", st)
         self.assertIn("1,250 sats", st)
-        self.assertIn("Local rulebooks:** 2", st)
+        self.assertIn("Local Rules:** 2", st)
 
         lst = h("bücher")
         self.assertIn("semir-trail", lst)
@@ -293,9 +293,9 @@ class TestNektarSlashCommand(unittest.TestCase):
         self.assertIn("input_thunderstorm/1", shown)
 
         bad1 = h("show ../secret")
-        self.assertIn("Invalid rulebook name", bad1)
+        self.assertIn("Invalid Rules name", bad1)
         bad2 = h("show __access__")
-        self.assertIn("Invalid rulebook name", bad2)
+        self.assertIn("Invalid Rules name", bad2)
 
     def test_sync_subcommands_pair_join_now_revoke(self) -> None:
         commands, _, _ = self._register_and_get_command()

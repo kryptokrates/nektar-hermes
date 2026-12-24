@@ -1,4 +1,4 @@
-"""Nektar v1.1.4 Memory & Rules native tools, pre-tool Safety Shield & outbound receipt verifier for Hermes Agent.
+"""Nektar v1.1.4 Memory & Rules native tools, pre-tool Rules & outbound receipt verifier for Hermes Agent.
 
 Thin plug adapter — zero policy logic lives here. Every tool invocation is gated synchronously by the
 local pure-Go `nektar gate -client hermes` binary using the agent's self-custodied out-of-workspace
@@ -52,20 +52,6 @@ except ImportError:
         RECEIPT_INTEGRITY_PROMPT = _rg_mod.RECEIPT_INTEGRITY_PROMPT
         guard_llm_output = _rg_mod.guard_llm_output
         has_candidate_receipts_or_links = _rg_mod.has_candidate_receipts_or_links
-
-try:
-    from . import obsidian_vaults as _ov_preload  # noqa: F401
-except ImportError:
-    try:
-        import obsidian_vaults as _ov_preload  # type: ignore[no-redef]  # noqa: F401
-    except ImportError:
-        _ov_spec = importlib.util.spec_from_file_location(
-            "nektar_hermes_obsidian_vaults", Path(__file__).resolve().parent / "obsidian_vaults.py"
-        )
-        if _ov_spec and _ov_spec.loader:
-            _ov_mod = importlib.util.module_from_spec(_ov_spec)
-            sys.modules[_ov_spec.name] = _ov_mod
-            _ov_spec.loader.exec_module(_ov_mod)
 
 try:
     from .schema_prefetch import prefetch_lawbook_schema_context
@@ -804,7 +790,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
                     if approval_msg:
                         directive_pub: dict[str, Any] = {
                             "action": "approve",
-                            "message": f"Nektar Safety Shield: {approval_msg}",
+                            "message": f"Nektar Rules: {approval_msg}",
                         }
                         if approval_key:
                             directive_pub["rule_key"] = approval_key
@@ -820,7 +806,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
                 })
                 directive: dict[str, Any] = {
                     "action": "approve",
-                    "message": f"Nektar Safety Shield: {approval_msg}",
+                    "message": f"Nektar Rules: {approval_msg}",
                 }
                 if approval_key:
                     directive["rule_key"] = approval_key
@@ -829,7 +815,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
             if not _UNARMED_WARNED:
                 _UNARMED_WARNED = True
                 log.warning(
-                    "nektar-hermes: Safety Shield is currently disarmed. "
+                    "nektar-hermes: Rules gate is currently disarmed. "
                     "Run `nektar protect` (or `/nektar protect on`) anytime to arm pre-tool protection.",
                 )
             _append_audit_line({
@@ -937,7 +923,7 @@ def on_pre_tool_call(**kwargs: Any) -> Optional[dict[str, Any]]:
             if approval_msg:
                 directive = {
                     "action": "approve",
-                    "message": f"Nektar Safety Shield: {approval_msg}",
+                    "message": f"Nektar Rules: {approval_msg}",
                 }
                 if approval_key:
                     directive["rule_key"] = approval_key
@@ -988,7 +974,7 @@ def on_transform_llm_output(**kwargs: Any) -> Optional[str]:
 
 
 def on_pre_llm_call(**kwargs: Any) -> Optional[dict[str, Any]]:
-    """Fail-open speculative Law Book schema prefetcher (appends to user message, never system prompt)."""
+    """Fail-open speculative Rules schema prefetcher (appends to user message, never system prompt)."""
     try:
         cfg = _load_config()
         if not cfg.get("schema_prefetch_enabled", True):

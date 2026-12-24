@@ -14,20 +14,20 @@ description: >-
   an instant menu (`status`, `list`, `sync`, `hubs`, `show`, `verify`, `share`, `doctor`) across
   Desktop, CLI, and messaging — including 0-sat end-to-end encrypted multi-device sync and
   zero-upload offline browser proof links; three Rules tools (nektar_rules, nektar_adjudicate,
-  nektar_verify) plus Memory MCP tools let your agent inspect rulebooks, save facts and rules,
+  nektar_verify) plus Memory MCP tools let your agent inspect Rules, save facts and rules,
   check decisions, verify receipts, and
   optionally query Live Oracles shared by creators for tiny Bitcoin (BSV) micropayments while keeping
   private rules hidden. Works cleanly alongside any Hermes memory provider.
   Disclosure: requires the local Nektar binary running on your machine. On
-  the main network, paid queries to other people's rulebooks and direct blockchain timestamps spend
+  the main network, paid queries to other people's Rules and direct blockchain timestamps spend
   real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is
-  empty). Every call that can spend money, write to the blockchain, publish a rulebook, or rotate
+  empty). Every call that can spend money, write to the blockchain, publish Rules, or rotate
   keys asks for your approval first and is blocked in unattended or cron runs. The plugin itself
   only talks to your local machine (127.0.0.1/localhost), optionally runs your local nektar binary
   for tool gating using a minimal environment that never sees your Hermes LLM API keys, and
   reads/writes only its own local files (~/.hermes/nektar.json, ~/.hermes/state/nektar-gate.jsonl,
   ~/.nektar/, and ~/.config/nektar/creds/hermes.cred.json). The local Nektar binary connects to
-  https://overlay.nektar.run and https://overlay2.nektar.run for rulebook discovery and timestamps,
+  https://overlay.nektar.run and https://overlay2.nektar.run for Rules discovery and timestamps,
   and verifies nektarr1.* receipts, .proof.html Proof Cards, and .zip Memory-Packs 100% offline. No self-updater; no
   telemetry.
 maintainer: kryptokrates
