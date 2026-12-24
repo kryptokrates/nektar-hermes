@@ -299,15 +299,17 @@ def attach_obsidian_vault(vault_path: str, cfg: dict[str, Any], space: str = "")
         return {"ok": False, "error": err_msg}
     resolved_space = str(ing.get("repo") or target_space)
     siphoned = int(ing.get("siphonedLocks") or 0)
+    proj_dir = clean.rstrip("/\\") + "-nektar-view"
     call_memory_json(
         "POST",
         "/v1/materialize",
         cfg,
         payload={
             "space": resolved_space,
-            "outPath": clean,
+            "outPath": proj_dir,
             "format": "obsidian",
-            "force": siphoned > 0,
+            "readOnlyChmod": True,
+            "force": True,
         },
         timeout_s=20.0,
     )
@@ -316,7 +318,7 @@ def attach_obsidian_vault(vault_path: str, cfg: dict[str, Any], space: str = "")
     return {
         "ok": True,
         "result": {
-            "vault": {"path": clean, "space": resolved_space},
+            "vault": {"path": clean, "projectionPath": proj_dir, "space": resolved_space},
             "rulesMirror": mirror_rel,
             "ingestedFiles": int(ing.get("committedFiles") or 0),
             "siphonedLocks": siphoned,
@@ -327,19 +329,6 @@ def attach_obsidian_vault(vault_path: str, cfg: dict[str, Any], space: str = "")
 
 
 def refresh_vault_rule_mirrors(cfg: dict[str, Any], registry_path: Optional[Path] = None) -> bool:
-    """Best-effort refresh of `<vault>/_nektar/ACTIVE_RULES.md` via `POST /v1/materialize`."""
-    vaults = list_attached_vaults(cfg, registry_path=registry_path)
-    if not vaults:
-        return False
-    refreshed = False
-    for v in vaults:
-        res = call_memory_json(
-            "POST",
-            "/v1/materialize",
-            cfg,
-            payload={"space": v["space"], "outPath": v["path"], "format": "obsidian"},
-            timeout_s=8.0,
-        )
-        if res and res.get("ok") is not False:
-            refreshed = True
-    return refreshed
+    """No-op: rules live authoritatively in :18420 Law Book fragments; avoid full-vault disk rewrites."""
+    _ = (cfg, registry_path)
+    return False
