@@ -337,7 +337,7 @@ def ensure_local_daemon_running(
     # Minimal environment: strictly exclude LLM API keys / provider secrets.
     safe_keys = (
         "PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT",
-        "TEMP", "TMP", "NEKTAR_NETWORK", "NEKTAR_WALLET", "NEKTAR_DATA_DIR", "NEKTAR_ALLOWED_ORIGINS",
+        "TEMP", "TMP", "NEKTAR_NETWORK", "NEKTAR_DATA_DIR", "NEKTAR_ALLOWED_ORIGINS",
     )
     child_env = {k: v for k, v in os.environ.items() if k in safe_keys}
     cmd = [exe, "up", "--no-open"]
@@ -381,7 +381,7 @@ def _offline_error_json(base_url: str, exc: Exception, cfg: dict[str, Any]) -> s
 
 
 def _enrich_insufficient_funds_error(raw: str, cfg: dict[str, Any]) -> str:
-    """Attach plain-English top-up guidance (address + BSV Desktop option) when a paid query lacks sats."""
+    """Attach plain-English top-up guidance (funding address) when a paid query lacks sats."""
     low = (raw or "").lower()
     if not any(m in low for m in ("insufficient", "not enough", "balance", "payment required", "402", "no spendable")):
         return raw
