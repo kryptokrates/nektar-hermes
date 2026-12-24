@@ -314,6 +314,10 @@ class TestNektarHermesPlugin(unittest.TestCase):
         self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "diff"}))
         self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "read"}))
         self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "branches"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "fragments"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "lineage"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "explore"}))
+        self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__spaces", {"action": "backlinks"}))
         self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__hygiene", {"action": "summary"}))
         self.assertTrue(MOD._is_exempt_readonly_tool("mcp__nektar_memory__handoff", {"action": "boot_packet"}))
         # Mutating / spend actions stay gated!

@@ -167,6 +167,9 @@ EXEMPT_READONLY_SPACES_ACTIONS = frozenset({
     "diff",
     "tags",
     "graph",
+    "fragments",
+    "lineage",
+    "explore",
     "backlinks",
     "sessions",
 })

@@ -334,6 +334,7 @@ class TestNektarSlashCommand(unittest.TestCase):
 
         ok_explicit = h("verify nektarr1.ValidToken1234567890")
         self.assertIn("VALID (ANCHORED GREEN)", ok_explicit)
+        self.assertIn(f"http://127.0.0.1:{self.port}/v1/verify/nektarr1.ValidToken1234567890", ok_explicit)
         self.assertEqual(_FakeNektarSlashHandler.last_post_path, "/v1/tools/verify")
 
         ok_bare = h("nektarr1.ValidToken1234567890")
@@ -346,6 +347,244 @@ class TestNektarSlashCommand(unittest.TestCase):
         hint = h("merke mir 150 euro urlaubsbudget")
         self.assertIn("normal chat without `/nektar`", hint)
         self.assertIn("merke mir 150 euro urlaubsbudget", hint)
+
+    def test_verify_uses_dynamic_mainnet_testnet_and_non_loopback_urls(self) -> None:
+        import slash_command as sc
+        from receipt_guard import ReceiptVerifyResult
+
+        valid = ReceiptVerifyResult(
+            token="nektarr1.ValidToken1234567890",
+            ok=True,
+            verdict="green",
+            reason="SPV anchored",
+            source="http",
+        )
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("NEKTAR_SERVER_URL", "NEKTAR_NETWORK")}
+        with (
+            mock.patch.dict(os.environ, clean_env, clear=True),
+            mock.patch.object(sc, "verify_receipt_token", return_value=valid),
+        ):
+            # Active mainnet daemon.json in setUp is discovered dynamically
+            discovered_out = sc._cmd_verify("nektarr1.ValidToken1234567890", {})
+            self.assertIn(f"http://127.0.0.1:{self.port}/v1/verify/nektarr1.ValidToken1234567890", discovered_out)
+
+            # Without daemon.json, defaults derive from network (main -> :18420, test -> :18430)
+            empty_home = Path(self.tmp.name) / "empty-home"
+            empty_home.mkdir(exist_ok=True)
+            with mock.patch.object(Path, "home", return_value=empty_home):
+                main_out = sc._cmd_verify("nektarr1.ValidToken1234567890", {})
+                self.assertIn("http://127.0.0.1:18420/v1/verify/nektarr1.ValidToken1234567890", main_out)
+
+                test_out = sc._cmd_verify("nektarr1.ValidToken1234567890", {"testnet": True})
+                self.assertIn("http://127.0.0.1:18430/v1/verify/nektarr1.ValidToken1234567890", test_out)
+                self.assertNotIn(":18420", test_out)
+
+            custom_out = sc._cmd_verify(
+                "nektarr1.ValidToken1234567890",
+                {"server_url": "http://127.0.0.1:19430"},
+            )
+            self.assertIn("http://127.0.0.1:19430/v1/verify/nektarr1.ValidToken1234567890", custom_out)
+
+            remote_out = sc._cmd_verify(
+                "nektarr1.ValidToken1234567890",
+                {"server_url": "https://remote.example.com"},
+            )
+            self.assertNotIn("Inspect locally:", remote_out)
+            self.assertNotIn(":18420", remote_out)
+            self.assertNotIn("remote.example.com", remote_out)
+
+    def test_fragment_lineage_and_backlinks_explore_and_fallback(self) -> None:
+        import slash_command as sc
+
+        explore_payload = {
+            "space": "teambrain",
+            "seq": 12,
+            "root": {
+                "space": "teambrain",
+                "seq": 12,
+                "hdp": "abcdef0123456789deadbeef",
+                "leaf": "leafhash9999",
+                "zone": "working_memory",
+                "level": 25,
+                "domain": "auth",
+                "epoch": 3,
+                "class": "decision",
+                "path": "notes/auth.md",
+                "commitHash": "commit1111",
+                "transitionHash": "trans2222",
+                "batchN": 7,
+                "anchorTxid": "txid3333",
+                "text": "Rotate session tokens on logout.",
+                "dangling": False,
+                "forgotten": False,
+            },
+            "ancestors": [
+                {
+                    "space": "teambrain",
+                    "seq": 10,
+                    "hdp": "1111222233334444",
+                    "zone": "public",
+                    "level": 0,
+                    "class": "note",
+                    "text": "Initial session spec.",
+                    "dangling": False,
+                    "forgotten": False,
+                }
+            ],
+            "descendants": [
+                {
+                    "space": "teambrain",
+                    "seq": 15,
+                    "hdp": "5555666677778888",
+                    "zone": "locked_vault",
+                    "level": 80,
+                    "class": "secret",
+                    "text": "SUPER_SECRET_MUST_NOT_LEAK",
+                    "dangling": False,
+                    "forgotten": False,
+                }
+            ],
+            "edges": [{"from": 10, "to": 12, "kind": "refines"}],
+            "receipts": [{"receiptToken": "nektarr1.FragRcpt123456", "verdict": "green"}],
+            "backlinks": [
+                {
+                    "space": "ops",
+                    "seq": 4,
+                    "hdp": "99990000aaaabbbb",
+                    "zone": "working_memory",
+                    "level": 25,
+                    "class": "runbook",
+                    "text": "Logout checklist links to auth decision.",
+                    "dangling": False,
+                    "forgotten": False,
+                }
+            ],
+        }
+
+        requested_paths: list[str] = []
+
+        def fake_mem_explore(path: str, _cfg: dict, timeout_s: float = 2.5):
+            requested_paths.append(path)
+            if path == "/v1/spaces/teambrain/fragments/12/explore":
+                return explore_payload
+            return None
+
+        commands, _, _ = self._register_and_get_command()
+        h = commands["nektar"]["handler"]
+
+        with (
+            mock.patch.object(sc, "discover_loopback_memory_daemon", return_value=("http://127.0.0.1:18422", "mtok")),
+            mock.patch.object(sc, "_call_memory_get", side_effect=fake_mem_explore),
+        ):
+            frag_out = h("fragment teambrain#12")
+            self.assertIn("teambrain#12", frag_out)
+            self.assertIn("Working Memory", frag_out)
+            self.assertNotIn("Level 25", frag_out)
+            self.assertIn("abcdef0123456789deadbeef", frag_out)
+            self.assertIn("leafhash9999", frag_out)
+            self.assertIn("auth", frag_out)
+            self.assertIn("commit1111", frag_out)
+            self.assertIn("trans2222", frag_out)
+            self.assertIn("txid3333", frag_out)
+            self.assertIn("Rotate session tokens on logout.", frag_out)
+            self.assertIn("1 ancestor(s) · 1 descendant(s) · 1 edge(s) · 1 receipt(s) · 1 backlink(s)", frag_out)
+            self.assertIn("nektarr1.FragRcpt123456", frag_out)
+
+            lin_out = h("lineage teambrain#12")
+            self.assertIn("Lineage for `teambrain#12`", lin_out)
+            self.assertIn("teambrain#10", lin_out)
+            self.assertIn("Public", lin_out)
+            self.assertIn("teambrain#15", lin_out)
+            self.assertIn("Locked Vault", lin_out)
+            self.assertNotIn("SUPER_SECRET_MUST_NOT_LEAK", lin_out)
+            self.assertNotIn("Level 80", lin_out)
+            self.assertIn("refines", lin_out)
+
+            bl_out = h("backlinks teambrain#12")
+            self.assertIn("Backlinks to `teambrain#12` (1)", bl_out)
+            self.assertIn("ops#4", bl_out)
+            self.assertIn("Logout checklist links to auth decision.", bl_out)
+
+        self.assertEqual(
+            requested_paths,
+            [
+                "/v1/spaces/teambrain/fragments/12/explore",
+                "/v1/spaces/teambrain/fragments/12/explore",
+                "/v1/spaces/teambrain/fragments/12/explore",
+            ],
+        )
+
+        # Fallback from /explore -> /lineage when /explore returns None
+        fallback_paths: list[str] = []
+
+        def fake_mem_fallback(path: str, _cfg: dict, timeout_s: float = 2.5):
+            fallback_paths.append(path)
+            if path.endswith("/explore"):
+                return None
+            if path.endswith("/lineage"):
+                return {
+                    "space": "teambrain",
+                    "seq": 12,
+                    "root": {
+                        "space": "teambrain",
+                        "seq": 12,
+                        "zone": "locked_vault",
+                        "level": 80,
+                        "text": "ROOT_SECRET_MUST_NOT_LEAK",
+                        "dangling": True,
+                        "forgotten": False,
+                    },
+                    "ancestors": [],
+                    "descendants": [],
+                    "edges": [],
+                    "receipts": [],
+                    "backlinks": [],
+                }
+            return None
+
+        with (
+            mock.patch.object(sc, "discover_loopback_memory_daemon", return_value=("http://127.0.0.1:18422", "mtok")),
+            mock.patch.object(sc, "_call_memory_get", side_effect=fake_mem_fallback),
+        ):
+            fb_frag = h("fragment teambrain#12")
+            self.assertIn("Locked Vault", fb_frag)
+            self.assertIn("dangling", fb_frag)
+            self.assertNotIn("ROOT_SECRET_MUST_NOT_LEAK", fb_frag)
+            fb_bl = h("backlinks teambrain#12")
+            self.assertIn("No fragments link to `teambrain#12` yet.", fb_bl)
+
+        self.assertEqual(
+            fallback_paths,
+            [
+                "/v1/spaces/teambrain/fragments/12/explore",
+                "/v1/spaces/teambrain/fragments/12/lineage",
+                "/v1/spaces/teambrain/fragments/12/explore",
+                "/v1/spaces/teambrain/fragments/12/lineage",
+            ],
+        )
+
+        # Validation & non-loopback rejection
+        self.assertIn("Usage: `/nektar fragment <space#seq>`", h("fragment"))
+        self.assertIn("Usage: `/nektar fragment <space#seq>`", h("fragment teambrain"))
+        self.assertIn("Usage: `/nektar lineage <space#seq>`", h("lineage ../bad#1"))
+        self.assertIn("Usage: `/nektar backlinks <space#seq>`", h("backlinks teambrain#abc"))
+        self.assertIn("Usage: `/nektar backlinks <space#seq>`", h("backlinks __access__#1"))
+
+        with mock.patch.object(sc, "discover_loopback_memory_daemon", return_value=("", "")):
+            self.assertIn("Refusing non-loopback", h("fragment teambrain#12"))
+
+    def test_parse_fragment_ref(self) -> None:
+        import slash_command as sc
+
+        self.assertEqual(sc._parse_fragment_ref("teambrain#12"), ("teambrain", 12))
+        self.assertEqual(sc._parse_fragment_ref("`my-org/repo.v1#0`"), ("my-org/repo.v1", 0))
+        self.assertIsNone(sc._parse_fragment_ref(""))
+        self.assertIsNone(sc._parse_fragment_ref("no-seq"))
+        self.assertIsNone(sc._parse_fragment_ref("teambrain#-1"))
+        self.assertIsNone(sc._parse_fragment_ref("teambrain#1.5"))
+        self.assertIsNone(sc._parse_fragment_ref("__access__#2"))
+        self.assertIsNone(sc._parse_fragment_ref("../escape#2"))
+        self.assertIsNone(sc._parse_fragment_ref("#5"))
 
     def test_share_and_doctor_subcommands(self) -> None:
         commands, _, _ = self._register_and_get_command()

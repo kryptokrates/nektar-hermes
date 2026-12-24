@@ -124,6 +124,7 @@ def _format_help() -> str:
         "- `/nektar rules` — Read active Rules in plain English (`/nektar show <name>` for a specific Space)\n"
         "- `/nektar protect [status|on|off|strict|freeze <dir>|unfreeze]` — Inspect or control pre-tool Rules\n"
         "- `/nektar ask <query>` — Search verified agent fixes & notes (~10 ms)\n"
+        "- `/nektar fragment|lineage|backlinks <space#seq>` — Inspect a Memory Fragment, its lineage, or backlinks\n"
         "- `/nektar proof` — Export your latest self-verifying offline `.proof.html` Proof Card\n"
         "- `/nektar handoff` — Generate a compact, secret-safe context packet to switch agents mid-task\n"
         "- `/nektar undo` — Cancel a recent auto-saved memory inside the 5-minute pre-anchor window\n"
@@ -388,6 +389,293 @@ def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _parse_fragment_ref(raw: str) -> Optional[tuple[str, int]]:
+    clean = (raw or "").strip().strip("`'\"")
+    if "#" not in clean:
+        return None
+    space_part, seq_part = clean.rsplit("#", 1)
+    space = space_part.strip()
+    seq_str = seq_part.strip()
+    if not space or space.startswith("__") or ".." in space or not _VALID_SHARD_RE.match(space):
+        return None
+    if not seq_str or not seq_str.isascii() or not seq_str.isdigit():
+        return None
+    return space, int(seq_str)
+
+
+def _fragment_zone_label(node: dict[str, Any]) -> str:
+    level = node.get("level")
+    if level is not None and not isinstance(level, bool):
+        return _access_zone_badge(level)
+    raw_zone = str(node.get("zone") or "").strip().lower().replace("-", "_")
+    if raw_zone in ("public", "0"):
+        return "Public"
+    if raw_zone in ("working_memory", "working memory", "working", "private", "25"):
+        return "Working Memory"
+    if raw_zone in ("locked_vault", "locked vault", "locked", "vault", "secret", "80"):
+        return "Locked Vault"
+    if raw_zone:
+        return _access_zone_badge(raw_zone)
+    return "Unknown"
+
+
+def _fmt_fragment_snippet(text: Any, max_len: int = 120) -> str:
+    collapsed = " ".join(str(text or "").split())
+    if not collapsed:
+        return ""
+    return collapsed if len(collapsed) <= max_len else collapsed[: max_len - 1].rstrip() + "…"
+
+
+def _fmt_fragment_node(node: Any, fallback_space: str = "", *, snippet_len: int = 100) -> str:
+    if not isinstance(node, dict):
+        return f"`{str(node).strip()}`"
+    sp = str(node.get("space") or fallback_space or "").strip()
+    sq = node.get("seq")
+    ref = f"{sp}#{sq}" if sp and sq is not None else (f"#{sq}" if sq is not None else sp or "unknown")
+    zone = _fragment_zone_label(node)
+    meta: list[str] = []
+    cls = str(node.get("class") or "").strip()
+    if cls:
+        meta.append(cls)
+    hdp = str(node.get("hdp") or "").strip()
+    if hdp:
+        meta.append(f"hdp `{hdp[:12]}`")
+    if node.get("dangling"):
+        meta.append("dangling")
+    if node.get("forgotten"):
+        meta.append("forgotten")
+    line = f"`{ref}` `[{zone}]`"
+    if meta:
+        line += " (" + " · ".join(meta) + ")"
+    if zone == "Locked Vault":
+        line += " — *(Locked Vault — content hidden)*"
+    elif node.get("forgotten"):
+        line += " — *(forgotten)*"
+    else:
+        snip = _fmt_fragment_snippet(node.get("text"), max_len=snippet_len)
+        if snip:
+            line += f" — {snip}"
+    return line
+
+
+def _fmt_edge_entry(edge: Any, fallback_space: str = "") -> str:
+    if not isinstance(edge, dict):
+        return f"`{str(edge).strip()}`"
+    src = edge.get("from") or edge.get("src") or edge.get("source")
+    dst = edge.get("to") or edge.get("dst") or edge.get("target")
+    kind = str(edge.get("kind") or edge.get("type") or edge.get("relation") or edge.get("label") or "edge").strip()
+    if src is not None or dst is not None:
+        src_s = str(src if src is not None else "?")
+        dst_s = str(dst if dst is not None else "?")
+        if src_s.isdigit() and fallback_space:
+            src_s = f"{fallback_space}#{src_s}"
+        if dst_s.isdigit() and fallback_space:
+            dst_s = f"{fallback_space}#{dst_s}"
+        return f"`{src_s}` → `{dst_s}` *({kind})*"
+    return f"`{json.dumps(edge, ensure_ascii=False)}`"
+
+
+def _fmt_receipt_entry(entry: Any) -> str:
+    if isinstance(entry, dict):
+        tok = str(entry.get("receiptToken") or entry.get("token") or entry.get("id") or "").strip()
+        verdict = str(entry.get("verdict") or "").strip().upper()
+        if tok and verdict:
+            return f"`{tok}` ({verdict})"
+        if tok:
+            return f"`{tok}`"
+        return f"`{json.dumps(entry, ensure_ascii=False)}`"
+    return f"`{str(entry).strip()}`"
+
+
+def _fetch_fragment_explore(
+    space: str,
+    seq: int,
+    cfg: dict[str, Any],
+) -> tuple[Optional[dict[str, Any]], str, str]:
+    mem_url, _ = discover_loopback_memory_daemon(cfg)
+    if not mem_url:
+        return (
+            None,
+            "",
+            "Refusing non-loopback `memory_server_url`. Nektar only talks to local `127.0.0.1` / `localhost`.",
+        )
+    quoted_space = quote(space, safe="")
+    explore_path = f"/v1/spaces/{quoted_space}/fragments/{seq}/explore"
+    lineage_path = f"/v1/spaces/{quoted_space}/fragments/{seq}/lineage"
+    data = _call_memory_get(explore_path, cfg, timeout_s=5.0)
+    if not data or data.get("ok") is False or data.get("error"):
+        data = _call_memory_get(lineage_path, cfg, timeout_s=5.0)
+    if not data or data.get("ok") is False or data.get("error"):
+        err = str((data or {}).get("error") or "").strip()
+        if err:
+            return None, mem_url, f"Could not inspect fragment `{space}#{seq}`: {err}"
+        return (
+            None,
+            mem_url,
+            (
+                f"Could not load fragment `{space}#{seq}` from Nektar Memory at {mem_url}.\n"
+                "Check that `nektar-memory` is running (run `/nektar connect` or `nektar up`) and that the fragment exists."
+            ),
+        )
+    return data, mem_url, ""
+
+
+def _extract_explore_parts(
+    data: dict[str, Any],
+    req_space: str,
+    req_seq: int,
+) -> tuple[dict[str, Any], str, Any, list[Any], list[Any], list[Any], list[Any], list[Any]]:
+    root = data.get("root") if isinstance(data.get("root"), dict) else {}
+    space = str(root.get("space") or data.get("space") or req_space).strip() or req_space
+    seq = root.get("seq") if root.get("seq") is not None else data.get("seq", req_seq)
+    ancestors = data.get("ancestors") if isinstance(data.get("ancestors"), list) else []
+    descendants = data.get("descendants") if isinstance(data.get("descendants"), list) else []
+    edges = data.get("edges") if isinstance(data.get("edges"), list) else []
+    receipts = data.get("receipts") if isinstance(data.get("receipts"), list) else []
+    backlinks = data.get("backlinks") if isinstance(data.get("backlinks"), list) else []
+    return root, space, seq, ancestors, descendants, edges, receipts, backlinks
+
+
+def _cmd_fragment(ref_arg: str, cfg: dict[str, Any]) -> str:
+    parsed = _parse_fragment_ref(ref_arg)
+    if parsed is None:
+        return "Usage: `/nektar fragment <space#seq>` (example: `/nektar fragment teambrain#12`)."
+    space, seq = parsed
+    data, _mem_url, err = _fetch_fragment_explore(space, seq, cfg)
+    if err or data is None:
+        return err
+
+    root, root_space, root_seq, ancestors, descendants, edges, receipts, backlinks = _extract_explore_parts(
+        data, space, seq
+    )
+    zone = _fragment_zone_label(root)
+    flags: list[str] = []
+    if root.get("dangling"):
+        flags.append("dangling")
+    if root.get("forgotten"):
+        flags.append("forgotten")
+    flag_suffix = f" *({' · '.join(flags)})*" if flags else ""
+    lines = [
+        f"**Fragment `{root_space}#{root_seq}`**{flag_suffix}",
+        f"- **Access Zone:** {zone}",
+    ]
+    meta_bits: list[str] = []
+    if root.get("domain"):
+        meta_bits.append(f"domain `{root['domain']}`")
+    if root.get("epoch") is not None:
+        meta_bits.append(f"epoch `{root['epoch']}`")
+    if root.get("class"):
+        meta_bits.append(f"class `{root['class']}`")
+    if meta_bits:
+        lines.append("- **Metadata:** " + " · ".join(meta_bits))
+    if root.get("hdp"):
+        lines.append(f"- **HDP:** `{root['hdp']}`")
+    if root.get("leaf"):
+        lines.append(f"- **Leaf:** `{root['leaf']}`")
+    if root.get("path"):
+        lines.append(f"- **Path:** `{root['path']}`")
+    if root.get("commitHash"):
+        commit_line = f"- **Commit:** `{root['commitHash']}`"
+        if root.get("transitionHash"):
+            commit_line += f" · transition `{root['transitionHash']}`"
+        lines.append(commit_line)
+    elif root.get("transitionHash"):
+        lines.append(f"- **Transition:** `{root['transitionHash']}`")
+    if root.get("batchN") is not None:
+        lines.append(f"- **Batch:** `{root['batchN']}`")
+    if root.get("anchorTxid"):
+        lines.append(f"- **Anchor TX:** `{root['anchorTxid']}`")
+    if zone == "Locked Vault":
+        lines.append("- **Content:** *(Locked Vault — content hidden)*")
+    elif root.get("forgotten"):
+        lines.append("- **Content:** *(forgotten)*")
+    elif root.get("text"):
+        lines.append(f"- **Content:** {_fmt_fragment_snippet(root.get('text'), max_len=400)}")
+    lines.append(
+        f"- **Links:** {len(ancestors)} ancestor(s) · {len(descendants)} descendant(s) · "
+        f"{len(edges)} edge(s) · {len(receipts)} receipt(s) · {len(backlinks)} backlink(s)"
+    )
+    if receipts:
+        shown_receipts = ", ".join(_fmt_receipt_entry(r) for r in receipts[:5])
+        extra = f" *(+{len(receipts) - 5} more)*" if len(receipts) > 5 else ""
+        lines.append(f"- **Receipts:** {shown_receipts}{extra}")
+    lines.append(f"Inspect more: `/nektar lineage {root_space}#{root_seq}` · `/nektar backlinks {root_space}#{root_seq}`")
+    return "\n".join(lines)
+
+
+def _cmd_lineage(ref_arg: str, cfg: dict[str, Any]) -> str:
+    parsed = _parse_fragment_ref(ref_arg)
+    if parsed is None:
+        return "Usage: `/nektar lineage <space#seq>` (example: `/nektar lineage teambrain#12`)."
+    space, seq = parsed
+    data, _mem_url, err = _fetch_fragment_explore(space, seq, cfg)
+    if err or data is None:
+        return err
+
+    root, root_space, root_seq, ancestors, descendants, edges, receipts, _backlinks = _extract_explore_parts(
+        data, space, seq
+    )
+    zone = _fragment_zone_label(root)
+    lines = [
+        f"**Lineage for `{root_space}#{root_seq}`** `[{zone}]`",
+        f"- **Root:** {_fmt_fragment_node(root if root else {'space': root_space, 'seq': root_seq}, fallback_space=root_space, snippet_len=120)}",
+    ]
+    max_nodes = 15
+    lines.append(f"- **Ancestors ({len(ancestors)}):**")
+    if ancestors:
+        for item in ancestors[:max_nodes]:
+            lines.append(f"  - {_fmt_fragment_node(item, fallback_space=root_space)}")
+        if len(ancestors) > max_nodes:
+            lines.append(f"  *(… and {len(ancestors) - max_nodes} more)*")
+    else:
+        lines.append("  *(none)*")
+
+    lines.append(f"- **Descendants ({len(descendants)}):**")
+    if descendants:
+        for item in descendants[:max_nodes]:
+            lines.append(f"  - {_fmt_fragment_node(item, fallback_space=root_space)}")
+        if len(descendants) > max_nodes:
+            lines.append(f"  *(… and {len(descendants) - max_nodes} more)*")
+    else:
+        lines.append("  *(none)*")
+
+    if edges:
+        lines.append(f"- **Edges ({len(edges)}):**")
+        for edge in edges[:max_nodes]:
+            lines.append(f"  - {_fmt_edge_entry(edge, fallback_space=root_space)}")
+        if len(edges) > max_nodes:
+            lines.append(f"  *(… and {len(edges) - max_nodes} more)*")
+    if receipts:
+        max_receipts = 10
+        lines.append(f"- **Receipts ({len(receipts)}):** " + ", ".join(_fmt_receipt_entry(r) for r in receipts[:max_receipts]))
+        if len(receipts) > max_receipts:
+            lines.append(f"  *(… and {len(receipts) - max_receipts} more)*")
+    return "\n".join(lines)
+
+
+def _cmd_backlinks(ref_arg: str, cfg: dict[str, Any]) -> str:
+    parsed = _parse_fragment_ref(ref_arg)
+    if parsed is None:
+        return "Usage: `/nektar backlinks <space#seq>` (example: `/nektar backlinks teambrain#12`)."
+    space, seq = parsed
+    data, _mem_url, err = _fetch_fragment_explore(space, seq, cfg)
+    if err or data is None:
+        return err
+
+    _root, root_space, root_seq, _ancestors, _descendants, _edges, _receipts, backlinks = _extract_explore_parts(
+        data, space, seq
+    )
+    if not backlinks:
+        return f"**Backlinks to `{root_space}#{root_seq}` (0)**\nNo fragments link to `{root_space}#{root_seq}` yet."
+    max_links = 20
+    lines = [f"**Backlinks to `{root_space}#{root_seq}` ({len(backlinks)})**"]
+    for item in backlinks[:max_links]:
+        lines.append(f"- {_fmt_fragment_node(item, fallback_space=root_space)}")
+    if len(backlinks) > max_links:
+        lines.append(f"*(… and {len(backlinks) - max_links} more)*")
+    return "\n".join(lines)
+
+
 def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[], dict[str, str]]] = None) -> str:
     tok = (token_arg or "").strip().strip("`'\"")
     if not tok:
@@ -400,11 +688,13 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
     res = verify_receipt_token(tok, cfg, env_fn=env_fn)
     if res.ok:
         badge = "VALID (ANCHORED GREEN)" if res.verdict == "green" else "VALID (LOCAL SIGNED AMBER)"
+        base_url, _ = discover_loopback_daemon(cfg)
+        inspect_line = f"- **Inspect locally:** {base_url}/v1/verify/{res.token}\n" if base_url else ""
         return (
             f"**Receipt Verification: {badge}**\n"
             f"- **Token:** `{res.token}`\n"
             f"- **Reason:** {res.reason}\n"
-            f"- **Inspect locally:** http://127.0.0.1:18420/v1/verify/{res.token}\n"
+            f"{inspect_line}"
             f"- **Share offline:** run `/nektar share {res.token}` to export a standalone `.receipt.json` file\n"
             "_Note: Proofs show a record was committed, unaltered, and derivable from the locked Rules — not that external facts are objectively true._"
         )
@@ -1042,6 +1332,12 @@ def handle_nektar_command(
         return _cmd_protect(rest, cfg, env_fn=env_fn)
     if cmd in ("ask", "search", "suche"):
         return _cmd_ask_cli(rest, cfg, env_fn=env_fn)
+    if cmd in ("fragment", "frag"):
+        return _cmd_fragment(rest, cfg)
+    if cmd == "lineage":
+        return _cmd_lineage(rest, cfg)
+    if cmd == "backlinks":
+        return _cmd_backlinks(rest, cfg)
     if cmd in ("proof", "proof-card"):
         return _cmd_proof_cli(cfg, env_fn=env_fn)
     if cmd in ("handoff",):
@@ -1066,7 +1362,7 @@ def handle_nektar_command(
         return _format_help()
 
     return (
-        f"`/nektar` runs instant local commands (`status`, `rules`, `protect`, `ask <query>`, `proof`, `handoff`, `undo`, `list`, `verify <token>`).\n"
+        f"`/nektar` runs instant local commands (`status`, `rules`, `protect`, `ask <query>`, `fragment <space#seq>`, `lineage <space#seq>`, `backlinks <space#seq>`, `proof`, `handoff`, `undo`, `list`, `verify <token>`).\n"
         f"To have Hermes create or check rules with Nektar, just send your request directly in normal chat without `/nektar`:\n"
         f"> {text}"
     )
@@ -1093,8 +1389,8 @@ def register_nektar_command(
     reg(
         "nektar",
         _handler,
-        description="Nektar Rules, Memory, Proof Cards, Sync & Receipts (status | rules | protect | ask | proof | handoff | list | verify)",
-        args_hint="[status|rules|protect|ask <query>|proof|handoff|undo|list|sync|verify <nektarr1...>]",
+        description="Nektar Rules, Memory, Proof Cards, Sync & Receipts (status | rules | protect | ask | fragment | lineage | backlinks | proof | handoff | list | verify)",
+        args_hint="[status|rules|protect|ask <query>|fragment <space#seq>|lineage <space#seq>|backlinks <space#seq>|proof|handoff|undo|list|sync|verify <nektarr1...>]",
         argument_mode="mixed",
     )
     return True
