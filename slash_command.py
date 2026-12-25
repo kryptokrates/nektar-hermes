@@ -4,8 +4,8 @@ Registers a single top-level slash command (`/nektar`) across every Hermes surfa
 (Desktop App, CLI, Ink TUI, Telegram, Discord, Slack) via `ctx.register_command(...)`.
 
 Security & UX invariants:
-1. Strictly read-only & loopback-only (`127.0.0.1` / `localhost`): never spends satoshis,
-   never mutates Rules, never exposes Locked Vault private secrets (`show` caps at Working Memory).
+1. Strictly loopback-only (`127.0.0.1` / `localhost`): never spends satoshis,
+   never mutates Rules, never exposes Vault secret values (`show` caps at Context; `vault` lists secret-free handles only).
 2. Zero LLM latency & zero token cost for instant lookups (`status`, `list`, `hubs`, `show`,
    `verify`, `examples`, `help`).
 3. Interactive native picker (`ctx.ask_choice`) when invoked bare (`/nektar`), degrading
@@ -76,14 +76,16 @@ _SYNC_TOKEN_PREFIX = "nektarsync1."
 
 _MENU_CHOICES: list[dict[str, str]] = [
     {"value": "status", "label": "Status & Rules", "description": "Nektar engine, Rules, Memory & wallet"},
+    {"value": "memory", "label": "All-Spaces Memory", "description": "Browse Context & Public cards across all Spaces (Vault excluded)"},
+    {"value": "vault", "label": "Vault Handles", "description": "List separated Vault secret handles & [!LOCK] refs (values hidden)"},
     {"value": "rules", "label": "Active Rules", "description": "Inspect active pre-tool rules in plain English"},
     {"value": "ask", "label": "Search Memory", "description": "Search verified agent fixes & notes (~10 ms, 0 LLM tokens)"},
-    {"value": "proof", "label": "Offline Proof Bundle", "description": "Export a signed offline .zip proof bundle (verify in local Nektar app)"},
+    {"value": "proof", "label": "Offline Proof Bundle", "description": "Export a signed offline proof bundle (verify in local Nektar app)"},
     {"value": "handoff", "label": "Agent Handoff Packet", "description": "Build a compact secret-safe context packet to switch agents"},
     {"value": "list", "label": "Rules & Spaces", "description": "List local Rules & connected Memory Spaces"},
     {"value": "sync", "label": "Multi-device sync", "description": "Sync across laptops (0 sats, E2E encrypted)"},
     {"value": "hubs", "label": "Find public experts", "description": "Optional paid expert Rules on Nektar Hubs"},
-    {"value": "help", "label": "All /nektar commands", "description": "Show subcommands including protect, undo, verify & sync"},
+    {"value": "help", "label": "All /nektar commands", "description": "Show subcommands including memory, edit, vault, protect, undo, verify & sync"},
 ]
 
 
@@ -121,6 +123,10 @@ def _format_help() -> str:
         "**Nektar (`/nektar`) — Instant local commands (0 LLM tokens):**\n"
         "- `/nektar` — Open interactive menu\n"
         "- `/nektar status` — Engine health (Rules + Memory), network & wallet\n"
+        "- `/nektar memory [space]` — Unified All-Spaces `Context` & `Public` card feed (`POST /v1/rpc`)\n"
+        "- `/nektar history <space#seq>` — Read-only `v1..vN` version history, who said each version, and diffs\n"
+        "- `/nektar edit <space#seq> <new text>` — Edit a memory inline & pin as Protected Human Truth\n"
+        "- `/nektar vault [space]` — List separated `Vault` secret handles (`bsecret://`) & `[!LOCK]` refs (values never shown)\n"
         "- `/nektar rules` — Read active Rules in plain English (`/nektar show <name>` for a specific Space)\n"
         "- `/nektar protect [status|on|off|strict|freeze <dir>|unfreeze]` — Inspect or control pre-tool Rules\n"
         "- `/nektar ask <query>` — Search verified agent fixes & notes (~10 ms)\n"
@@ -285,6 +291,184 @@ def _call_memory_get(path: str, cfg: dict[str, Any], timeout_s: float = 2.5) -> 
         return None
 
 
+def _call_memory_rpc(payload: dict[str, Any], cfg: dict[str, Any], timeout_s: float = 4.0) -> Optional[dict[str, Any]]:
+    mem_url, mem_tok = discover_loopback_memory_daemon(cfg)
+    if not mem_url:
+        return None
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "X-Nektar-CSRF": "1",
+        "X-Nektar-Client": "owner:hermes",
+    }
+    if mem_tok:
+        headers["Authorization"] = f"Bearer {mem_tok}"
+    raw_body = json.dumps(payload or {}, ensure_ascii=False).encode("utf-8")
+    req = Request(f"{mem_url}/v1/rpc", data=raw_body, headers=headers, method="POST")
+    try:
+        with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 — validated loopback URL
+            parsed = _parse_json_dict(resp.read(512 * 1024).decode("utf-8", errors="replace"))
+            if isinstance(parsed, dict) and parsed.get("ok") is not False and isinstance(parsed.get("result"), dict):
+                return parsed["result"]
+            return parsed
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _cmd_memory(space_arg: str, cfg: dict[str, Any]) -> str:
+    clean_sp = (space_arg or "").strip().strip("`'\"")
+    if clean_sp.lower() == "all":
+        clean_sp = ""
+    if clean_sp and (clean_sp.startswith("__") or ".." in clean_sp or not _VALID_SHARD_RE.match(clean_sp)):
+        return f"Invalid Space name `{clean_sp}`."
+    res = _call_memory_rpc(
+        {
+            "op": "memory.feed",
+            "spaces": [clean_sp] if clean_sp else [],
+            "zones": ["context", "public"],
+            "limit": 15,
+        },
+        cfg,
+    )
+    if not res or res.get("ok") is False:
+        mem_url, _ = discover_loopback_memory_daemon(cfg)
+        return f"Could not load Memory feed from `{mem_url or 'http://127.0.0.1:18422'}` (run `/nektar connect` or `nektar up`)."
+    items = res.get("items") if isinstance(res.get("items"), list) else []
+    scope_lbl = f"Space `{clean_sp}`" if clean_sp else "All Spaces"
+    ctx_tot = int(res.get("contextTotal") or 0)
+    pub_tot = int(res.get("publicTotal") or 0)
+    vlt_tot = int(res.get("vaultTotal") or 0)
+    lines = [
+        f"**Nektar Memory ({scope_lbl})** — Context `{ctx_tot}` · Public `{pub_tot}` *(Vault `{vlt_tot}` separated)*"
+    ]
+    if not items:
+        lines.append("No active `Context` or `Public` memories yet.")
+        return "\n".join(lines)
+    for card in items[:15]:
+        if not isinstance(card, dict):
+            continue
+        ref = f"{card.get('space')}#{card.get('seq')}"
+        zone_lbl = format_one_word_zone(card.get("zone") or card.get("zoneLabel"))
+        ver = int(card.get("version") or 1)
+        author_lbl = str(card.get("authorLabel") or card.get("author") or "").strip()
+        auth_str = f" · `{author_lbl}`" if author_lbl else ""
+        ver_str = f" `v{ver}`" if ver >= 1 else ""
+        hum_str = " `[Human]`" if card.get("isHumanTruth") else ""
+        snip = _fmt_fragment_snippet(card.get("text"), max_len=140)
+        lines.append(f"- `{ref}` `[{zone_lbl}]`{auth_str}{hum_str}{ver_str} — {snip}")
+    lines.append("History: `/nektar history <space#seq>` · Edit inline: `/nektar edit <space#seq> <new text>` · Vault: `/nektar vault`")
+    return "\n".join(lines)
+
+
+def _cmd_history(raw_ref: str, cfg: dict[str, Any]) -> str:
+    parsed = _parse_fragment_ref((raw_ref or "").strip().split()[0] if (raw_ref or "").strip() else "")
+    if parsed is None:
+        return "Usage: `/nektar history <space#seq>` (example: `/nektar history personal#3`)."
+    space, seq = parsed
+    res = _call_memory_rpc(
+        {"op": "memory.history", "space": space, "seq": seq},
+        cfg,
+        timeout_s=6.0,
+    )
+    if not res or res.get("ok") is False:
+        err = str((res or {}).get("error") or "could not load version history")
+        return f"History lookup failed for `{space}#{seq}`: {err}"
+    nodes = res.get("versions") if isinstance(res.get("versions"), list) else res.get("history")
+    if not isinstance(nodes, list) or not nodes:
+        return f"No version history found for `{space}#{seq}`."
+    lines = [f"**Read-only History · `{space}#{seq}`** ({len(nodes)} version(s))"]
+    for vn in nodes:
+        if not isinstance(vn, dict):
+            continue
+        ver = int(vn.get("version") or 1)
+        vseq = int(vn.get("seq") or seq)
+        who = str(vn.get("authorLabel") or vn.get("author") or "Local").strip()
+        z_lbl = format_one_word_zone(vn.get("zone") or vn.get("zoneLabel"))
+        tag = "current" if vn.get("isActive") else "past · read-only"
+        diff_sum = str(vn.get("diffSummary") or "").strip()
+        diff_note = f" · _{diff_sum}_" if diff_sum else ""
+        lines.append(f"- **v{ver}** (`#{vseq}` · `{z_lbl}` · Who said it: **{who}** · {tag}){diff_note}")
+        lines.append(f"  > {_fmt_fragment_snippet(vn.get('text'), max_len=240)}")
+        diff_lines = vn.get("diffLines")
+        if isinstance(diff_lines, list) and diff_lines:
+            preview = " | ".join(str(x) for x in diff_lines[:4])
+            lines.append(f"  `diff`: {preview}")
+    return "\n".join(lines)
+
+
+def _cmd_edit(raw_rest: str, cfg: dict[str, Any]) -> str:
+    parts = (raw_rest or "").strip().split(None, 1)
+    if len(parts) < 2:
+        return "Usage: `/nektar edit <space#seq> <new text>` (example: `/nektar edit personal#3 Always use pnpm`)."
+    parsed = _parse_fragment_ref(parts[0])
+    if parsed is None:
+        return "Usage: `/nektar edit <space#seq> <new text>` (invalid `<space#seq>` reference)."
+    space, seq = parsed
+    new_text = parts[1].strip()
+    if not new_text:
+        return "Updated memory text cannot be empty."
+    res = _call_memory_rpc(
+        {
+            "op": "memory.edit",
+            "space": space,
+            "seq": seq,
+            "text": new_text,
+        },
+        cfg,
+        timeout_s=6.0,
+    )
+    if not res or res.get("ok") is False:
+        err = str((res or {}).get("error") or "could not edit memory")
+        return f"Edit failed for `{space}#{seq}`: {err}"
+    item = res.get("item") if isinstance(res.get("item"), dict) else {}
+    new_seq = item.get("seq") or res.get("seq") or seq
+    ver = int(item.get("version") or 2)
+    return (
+        f"**Updated `{space}#{new_seq}`** (`v{ver}` · `[Human]`)\n"
+        f"- Pinned as **Protected Human Truth** (superseding `{space}#{seq}`)."
+    )
+
+
+def _cmd_vault(space_arg: str, cfg: dict[str, Any]) -> str:
+    clean_sp = (space_arg or "").strip().strip("`'\"")
+    if clean_sp.lower() == "all":
+        clean_sp = ""
+    res = _call_memory_rpc({"op": "vault.list", "space": clean_sp}, cfg)
+    if not res or res.get("ok") is False:
+        mem_url, _ = discover_loopback_memory_daemon(cfg)
+        return f"Could not load Vault summary from `{mem_url or 'http://127.0.0.1:18422'}`."
+    items = res.get("items") if isinstance(res.get("items"), list) else []
+    scope_lbl = f"Space `{clean_sp}`" if clean_sp else "All Spaces"
+    lines = [
+        f"**Separated Vault ({scope_lbl} · {len(items)} sealed)** — *secret values are never sent to chat*"
+    ]
+    if not items:
+        lines.append("No `bsecret://` Doors or `[!LOCK]` items stored yet.")
+        return "\n".join(lines)
+    for it in items[:20]:
+        if not isinstance(it, dict):
+            continue
+        kind = str(it.get("kind") or "")
+        name = str(it.get("name") or "secret")
+        sp = str(it.get("space") or "")
+        if kind == "door":
+            handle = str(it.get("handle") or f"bsecret://{name}")
+            lines.append(f"- **{name}** (`{sp}`) · handle `{handle}`")
+        else:
+            lines.append(f"- **{name}** (`{sp}#{it.get('seq', 0)}`) · `[!LOCK]`")
+    lines.append("*(Reveal or rotate secrets strictly in RAM inside the local Nektar app or Obsidian sidebar.)*")
+    return "\n".join(lines)
+
+
+def format_one_word_zone(raw: Any) -> str:
+    low = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if low in ("public", "0"):
+        return "Public"
+    if low in ("vault", "locked_vault", "locked", "secret", "80"):
+        return "Vault"
+    return "Context"
+
+
 def _cmd_hubs(cfg: dict[str, Any]) -> str:
     base_url, _ = discover_loopback_daemon(cfg)
     if not base_url:
@@ -329,8 +513,8 @@ def _access_zone_badge(tier_key: Any) -> str:
     if t <= 0:
         return "Public"
     if t < 80:
-        return "Working Memory"
-    return "Locked Vault"
+        return "Context"
+    return "Vault"
 
 
 def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
@@ -357,7 +541,7 @@ def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
     rules_by_tier = data.get("rulesByTier") if isinstance(data.get("rulesByTier"), dict) else {}
 
     lines = [
-        f"**Rules `{clean}`** *(Public & Working Memory view; Locked Vault secrets stay hidden)*",
+        f"**Rules `{clean}`** *(Public & Context view; Vault secrets stay hidden)*",
         f"- **Saved:** {fact_count} facts · {rule_count} rules",
     ]
     if prohibitions:
@@ -385,7 +569,7 @@ def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
         if len(seen_clauses) > shown:
             lines.append(f"  *(showing {shown} of {len(seen_clauses)} unique visible rules)*")
     else:
-        lines.append("- **Visible rules:** *(none in Public or Working Memory)*")
+        lines.append("- **Visible rules:** *(none in Public or Context)*")
     return "\n".join(lines)
 
 
@@ -410,10 +594,10 @@ def _fragment_zone_label(node: dict[str, Any]) -> str:
     raw_zone = str(node.get("zone") or "").strip().lower().replace("-", "_")
     if raw_zone in ("public", "0"):
         return "Public"
-    if raw_zone in ("working_memory", "working memory", "working", "private", "25"):
-        return "Working Memory"
-    if raw_zone in ("locked_vault", "locked vault", "locked", "vault", "secret", "80"):
-        return "Locked Vault"
+    if raw_zone in ("context", "working_memory", "working memory", "working", "private", "25"):
+        return "Context"
+    if raw_zone in ("vault", "locked_vault", "locked vault", "locked", "secret", "80"):
+        return "Vault"
     if raw_zone:
         return _access_zone_badge(raw_zone)
     return "Unknown"
@@ -447,8 +631,8 @@ def _fmt_fragment_node(node: Any, fallback_space: str = "", *, snippet_len: int 
     line = f"`{ref}` `[{zone}]`"
     if meta:
         line += " (" + " · ".join(meta) + ")"
-    if zone == "Locked Vault":
-        line += " — *(Locked Vault — content hidden)*"
+    if zone == "Vault":
+        line += " — *(Vault — content hidden)*"
     elif node.get("forgotten"):
         line += " — *(forgotten)*"
     else:
@@ -585,8 +769,8 @@ def _cmd_fragment(ref_arg: str, cfg: dict[str, Any]) -> str:
         lines.append(f"- **Batch:** `{root['batchN']}`")
     if root.get("anchorTxid"):
         lines.append(f"- **Anchor TX:** `{root['anchorTxid']}`")
-    if zone == "Locked Vault":
-        lines.append("- **Content:** *(Locked Vault — content hidden)*")
+    if zone == "Vault":
+        lines.append("- **Content:** *(Vault — content hidden)*")
     elif root.get("forgotten"):
         lines.append("- **Content:** *(forgotten)*")
     elif root.get("text"):
@@ -866,7 +1050,7 @@ def _cmd_share(
         f"- **File:** `{out_path}` ({_fmt_bytes(len(formatted.encode('utf-8')))})\n"
         f"- **Verify 100% offline:** `nektar verify \"{out_path}\"`\n"
         f"- **Inspect locally:** `{base_url}/v1/verify/{tok}`\n\n"
-        "*(Public/redacted proof only — Locked Vault secrets are never included.)*"
+        "*(Public/redacted proof only — Vault secrets are never included.)*"
     )
 
 
@@ -1318,6 +1502,14 @@ def handle_nektar_command(
         return _cmd_sync("join " + parts[0].strip(), cfg)
     if cmd in ("status", "info", "health", "dashboard"):
         return _cmd_status(cfg)
+    if cmd in ("memory", "mem", "feed", "cards"):
+        return _cmd_memory(rest, cfg)
+    if cmd in ("history", "hist", "versions"):
+        return _cmd_history(rest, cfg)
+    if cmd in ("edit", "update"):
+        return _cmd_edit(rest, cfg)
+    if cmd in ("vault", "secrets", "doors"):
+        return _cmd_vault(rest, cfg)
     if cmd in ("list", "ls", "rulebooks", "books", "buecher", "bücher", "regelbuecher", "regelbücher"):
         return _cmd_list(cfg)
     if cmd in ("sync", "pair", "devices", "geraete", "geräte"):

@@ -478,7 +478,7 @@ class TestNektarSlashCommand(unittest.TestCase):
         ):
             frag_out = h("fragment teambrain#12")
             self.assertIn("teambrain#12", frag_out)
-            self.assertIn("Working Memory", frag_out)
+            self.assertIn("Context", frag_out)
             self.assertNotIn("Level 25", frag_out)
             self.assertIn("abcdef0123456789deadbeef", frag_out)
             self.assertIn("leafhash9999", frag_out)
@@ -495,7 +495,7 @@ class TestNektarSlashCommand(unittest.TestCase):
             self.assertIn("teambrain#10", lin_out)
             self.assertIn("Public", lin_out)
             self.assertIn("teambrain#15", lin_out)
-            self.assertIn("Locked Vault", lin_out)
+            self.assertIn("Vault", lin_out)
             self.assertNotIn("SUPER_SECRET_MUST_NOT_LEAK", lin_out)
             self.assertNotIn("Level 80", lin_out)
             self.assertIn("refines", lin_out)
@@ -547,11 +547,59 @@ class TestNektarSlashCommand(unittest.TestCase):
             mock.patch.object(sc, "_call_memory_get", side_effect=fake_mem_fallback),
         ):
             fb_frag = h("fragment teambrain#12")
-            self.assertIn("Locked Vault", fb_frag)
+            self.assertIn("Vault", fb_frag)
             self.assertIn("dangling", fb_frag)
             self.assertNotIn("ROOT_SECRET_MUST_NOT_LEAK", fb_frag)
             fb_bl = h("backlinks teambrain#12")
             self.assertIn("No fragments link to `teambrain#12` yet.", fb_bl)
+
+        # Parameterless POST /v1/rpc commands: /nektar memory, /nektar edit, /nektar vault
+        rpc_calls: list[dict] = []
+
+        def fake_rpc(payload: dict, _cfg: dict, timeout_s: float = 4.0):
+            rpc_calls.append(payload)
+            op = payload.get("op")
+            if op == "memory.feed":
+                return {
+                    "ok": True,
+                    "contextTotal": 1,
+                    "publicTotal": 1,
+                    "vaultTotal": 2,
+                    "items": [
+                        {"space": "personal", "seq": 3, "zone": "context", "version": 2, "isHumanTruth": True, "text": "Use pnpm in monorepos"},
+                        {"space": "project/nektar", "seq": 8, "zone": "public", "version": 1, "isHumanTruth": False, "text": "Zero CGO pure Go"},
+                    ],
+                }
+            if op == "memory.edit":
+                return {
+                    "ok": True,
+                    "item": {"space": payload["space"], "seq": 9, "version": 3, "isHumanTruth": True},
+                }
+            if op == "vault.list":
+                return {
+                    "ok": True,
+                    "items": [
+                        {"kind": "door", "space": "brain", "name": "STRIPE_KEY", "handle": "bsecret://STRIPE_KEY"},
+                        {"kind": "lock", "space": "personal", "seq": 4, "name": "Locked secret #4"},
+                    ],
+                }
+            return {"ok": False}
+
+        with mock.patch.object(sc, "_call_memory_rpc", side_effect=fake_rpc):
+            mem_out = h("memory")
+            self.assertIn("All Spaces", mem_out)
+            self.assertIn("`personal#3` `[Context]` `[Human]` `v2`", mem_out)
+            self.assertIn("`project/nektar#8` `[Public]`", mem_out)
+
+            edit_out = h("edit personal#3 Always use pnpm workspaces")
+            self.assertIn("Updated `personal#9`", edit_out)
+            self.assertIn("Protected Human Truth", edit_out)
+
+            vlt_out = h("vault")
+            self.assertIn("bsecret://STRIPE_KEY", vlt_out)
+            self.assertIn("personal#4", vlt_out)
+
+        self.assertEqual([c["op"] for c in rpc_calls], ["memory.feed", "memory.edit", "vault.list"])
 
         self.assertEqual(
             fallback_paths,

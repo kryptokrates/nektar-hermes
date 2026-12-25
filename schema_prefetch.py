@@ -192,7 +192,7 @@ def _format_compact_schema(shard: str, max_tier: int, data: dict[str, Any]) -> s
     samples = [str(f) for f in (data.get("sampleFacts") or []) if f][:8]
 
     lines = [
-        f'[NEKTAR PREFETCHED SCHEMA (shard="{shard}", Working Memory only; Locked Vault secrets hidden)]'
+        f'[NEKTAR PREFETCHED SCHEMA (shard="{shard}", Context only; Vault secrets hidden)]'
     ]
     if preds:
         lines.append("Predicates: " + ", ".join(preds))
@@ -207,14 +207,14 @@ def _format_compact_schema(shard: str, max_tier: int, data: dict[str, Any]) -> s
                 continue  # defense-in-depth: never render rules above maxTier
             clauses = rules_by_tier.get(t_key) or []
             if clauses:
-                zone = "Public" if t_int == 0 else ("Working Memory" if t_int <= 25 else "Locked Vault")
+                zone = "Public" if t_int == 0 else ("Context" if t_int <= 25 else "Vault")
                 lines.append(f"Rules({zone}): " + " | ".join(str(c) for c in clauses[:12]))
     if samples:
         lines.append("Sample facts: " + "; ".join(samples))
     lines.append(
         "-> Schema is already loaded above: call nektar_adjudicate directly "
         "(batch >=2 cases via queries: [...]) without calling nektar_rules(action='schema') first, "
-        "unless Locked Vault access is explicitly needed."
+        "unless Vault access is explicitly needed."
     )
     return "\n".join(lines)
 

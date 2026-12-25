@@ -71,7 +71,7 @@ RECEIPT_INTEGRITY_PROMPT = (
     "predicates, double-quoted strings (`atoms: ['max_budget(\"trip\", 150)', 'banned(\"casino\")']`).\n"
     "   - `nektar_rules(action='add_rules')`: every clause ends with `.`, >=1 arg, UPPERCASE vars, double-quoted "
     "strings, `:le/:lt/:ge/:gt` (never `<=`), `!pred(...)` (never `not`); hard bans (`forbid_*`/`prohibit_*`) "
-    "MUST use `zone: 'public'`, permissions use `zone: 'working_memory'`.\n"
+    "MUST use `zone: 'public'`, permissions use `zone: 'context'`.\n"
     "   - `nektar_adjudicate`: concrete ground `queryAtom` (no vars, no trailing `.`), temporary inputs via "
     "`queryFacts: ['input_amount(60)']`. Whenever a Public-zone `forbid_*`/`prohibit_*` rule exists, ALWAYS pass "
     "`prohibitionQueryAtom` alongside `queryAtom` so prohibited cases return `DENIED` instead of `UNPROVABLE`. "
