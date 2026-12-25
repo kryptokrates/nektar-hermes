@@ -726,7 +726,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "timeout_s": 45.0,
         "description": (
             "Check 1..32 questions against a Space's Nektar Rules returning strictly PROVEN, DENIED, or UNPROVABLE "
-            "with an offline-verifiable receiptToken and verifyUrl. Supports queries[] batching, temporary per-check "
+            "with an offline-verifiable proof token (receiptToken) and verifyUrl. Supports queries[] batching, temporary per-check "
             "queryFacts (input_*/req_*/case_*), prohibitionQueryAtom, and maxZone caps."
         ),
         "parameters": {
@@ -764,14 +764,14 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "verify",
         "timeout_s": 20.0,
         "description": (
-            "Verify single or batched nektarr1.* / nektarp1.* receipt tokens (across Memory spaces and Rules), "
+            "Verify single or batched nektarr1.* / nektarp1.* proof tokens (across Memory spaces and Rules), "
             "PR proof markdown blocks, standalone .receipt.json files, or offline signed .zip snapshots."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["token", "pr_proof", "bundle", "lawbook", "instance_dag"]},
-                "token": {"type": "string", "description": "Single nektarr1.* or nektarp1.* receipt token"},
+                "token": {"type": "string", "description": "Single nektarr1.* or nektarp1.* proof token"},
                 "tokens": {"type": "array", "items": {"type": "string"}, "description": "Batch up to 32 tokens"},
                 "markdown": {"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* tokens"},
                 "bundle": {"type": "object", "description": "Standalone .receipt.json AuditBundle"},

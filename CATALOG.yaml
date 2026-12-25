@@ -6,16 +6,16 @@ repo: https://github.com/kryptokrates/nektar-hermes
 sha: "<REPLACE_WITH_40_CHAR_COMMIT_SHA>"
 version: "1.1.4"
 description: >-
-  Memory & deterministic Rules receipts for Hermes — powered by your local Nektar engine
+  Memory & deterministic Rules proofs for Hermes — powered by your local Nektar engine
   (v1.1.4). Write clear rules for budgets, safety limits, or private facts; before an
-  action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with a receipt anyone
-  can check offline, never an AI guess. If the model ever invents a fake receipt or broken
+  action happens, Nektar gives a strict PROVEN, DENIED, or UNPROVABLE answer with a proof anyone
+  can check offline, never an AI guess. If the model ever invents a fake proof or broken
   verification link, the outbound guard catches and strips it before you see it. Type `/nektar` for
   an instant menu (`status`, `list`, `sync`, `hubs`, `show`, `verify`, `share`, `doctor`) across
   Desktop, CLI, and messaging — including 0-sat end-to-end encrypted multi-device sync and
   zero-upload offline browser proof links; three Rules tools (nektar_rules, nektar_adjudicate,
   nektar_verify) plus Memory MCP tools let your agent inspect Rules, save facts and rules,
-  check decisions, verify receipts, and
+  check decisions, verify proofs, and
   optionally query Live Oracles shared by creators for tiny Bitcoin (BSV) micropayments while keeping
   private rules hidden. Works cleanly alongside any Hermes memory provider.
   Disclosure: requires the local Nektar binary running on your machine. On
@@ -28,7 +28,7 @@ description: >-
   reads/writes only its own local files (~/.hermes/nektar.json, ~/.hermes/state/nektar-gate.jsonl,
   ~/.nektar/, and ~/.config/nektar/creds/hermes.cred.json). The local Nektar binary connects to
   https://overlay.nektar.run and https://overlay2.nektar.run for Rules discovery and timestamps,
-  and verifies nektarr1.* receipts, .receipt.json bundles, and .zip Memory-Packs 100% offline. No self-updater; no
+  and verifies nektarr1.* proofs, .receipt.json bundles, and .zip Memory-Packs 100% offline. No self-updater; no
   telemetry.
 maintainer: kryptokrates
 tier: community

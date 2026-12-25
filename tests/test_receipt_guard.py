@@ -170,7 +170,7 @@ class TestOutboundReceiptGuard(unittest.TestCase):
         assert out is not None
         self.assertNotIn("http://127.0.0.1:18420/verify#", out)
         self.assertIn("BLOCKED:", out)
-        self.assertIn("malformed receipt token", out)
+        self.assertIn("malformed proof token", out)
 
     def test_verifier_unreachable_fails_closed(self) -> None:
         dead_cfg = dict(self.cfg, server_url="http://127.0.0.1:1")

@@ -38,7 +38,7 @@ _DEFAULT_PREFETCH_MAX_TIER = 25
 _MAX_PREFETCH_SHARDS_PER_TURN = 2
 
 _NEKTAR_CONTEXT_HINTS = re.compile(
-    r"\b(nektar|regelbuch|law\s*book|lawbook|shard|ledger|adjudicate|quittung|receipt|mangle)\b",
+    r"\b(nektar|regelbuch|law\s*book|lawbook|shard|ledger|adjudicate|quittung|receipt|proof|mangle)\b",
     re.IGNORECASE,
 )
 

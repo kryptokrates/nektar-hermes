@@ -487,7 +487,7 @@ class TestNektarSlashCommand(unittest.TestCase):
             self.assertIn("trans2222", frag_out)
             self.assertIn("txid3333", frag_out)
             self.assertIn("Rotate session tokens on logout.", frag_out)
-            self.assertIn("1 ancestor(s) · 1 descendant(s) · 1 edge(s) · 1 receipt(s) · 1 backlink(s)", frag_out)
+            self.assertIn("1 ancestor(s) · 1 descendant(s) · 1 edge(s) · 1 proof(s) · 1 backlink(s)", frag_out)
             self.assertIn("nektarr1.FragRcpt123456", frag_out)
 
             lin_out = h("lineage teambrain#12")

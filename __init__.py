@@ -686,13 +686,13 @@ def _evaluate_loopback_public_safety_gate(
             esc_id = str(adj.get("escalationId") or "").strip()
             msg = f"Blocked by Nektar Rules: Held for Operator Confirmation ({esc_id})"
             if receipt:
-                msg = f"{msg} [receipt: {receipt}]"
+                msg = f"{msg} [proof: {receipt}]"
             return ("block", msg, receipt)
         verdict = str(adj.get("verdict") or "").strip().upper()
         if verdict == "DENIED":
             msg = f"Blocked by Nektar Rules: DENIED by Public safety rules ({shard}) for {tool_class}({target[:120]})"
             if receipt:
-                msg = f"{msg} [receipt: {receipt}]"
+                msg = f"{msg} [proof: {receipt}]"
             return ("block", msg, receipt)
         if verdict in ("PROVEN", "UNPROVABLE"):
             return ("allow", verdict, receipt)
@@ -970,7 +970,7 @@ def on_transform_llm_output(**kwargs: Any) -> Optional[str]:
     except BaseException as exc:  # noqa: BLE001 — fail-closed if anything breaks while checking receipts
         log.warning("nektar-hermes outbound receipt guard error: %s", exc, exc_info=True)
         return (
-            "⛔ **Nektar Outbound Guard (Fail-Closed):** This reply referenced a receipt or "
+            "⛔ **Nektar Outbound Guard (Fail-Closed):** This reply referenced a proof or "
             f"verification link that could not be cryptographically verified due to an internal "
             f"verifier error ({type(exc).__name__}), so it was held back."
         )

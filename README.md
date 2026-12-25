@@ -6,7 +6,7 @@
 
 - **Single Source of Truth in Nektar:** Memory fragments, `> [!LOCK]` **Locked Vault** secrets, Git branches/time-travel, and Rules all live locally in Nektar — never duplicated across agents.
 - **Fragment-First Local Memory:** Run `/nektar connect` to link your local Nektar Memory Companion (`:18422`). One-way plain `.md` / `.txt` / `.zip` exports remain available whenever you want an exit copy.
-- **Smart-Hybrid Git & Rules:** Everyday notes save straight to `main`; multi-note scenarios and cleanups run on isolated draft branches (`diff` → `merge`). Binding rules return **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** with offline-verifiable `nektarr1.*` receipts.
+- **Smart-Hybrid Git & Rules:** Everyday notes save straight to `main`; multi-note scenarios and cleanups run on isolated draft branches (`diff` → `merge`). Binding rules return **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** with offline-verifiable `nektarr1.*` proofs.
 
 ## What You Get (1 Single Plugin)
 
@@ -16,13 +16,13 @@ One install (`hermes plugins install kryptokrates/nektar-hermes --enable`) gives
    - Type `/nektar` for an interactive clickable menu, or run instant local subcommands: `/nektar connect` (starts Nektar & links Memory MCP), `/nektar status`, `/nektar list`, `/nektar sync` (`pair`, `join`, `now`, `mode`, `revoke`), `/nektar hubs`, `/nektar show <name>`, `/nektar verify <nektarr1...>`, `/nektar share <nektarr1...>` (zero-upload offline browser proof link), `/nektar start`, `/nektar doctor`, `/nektar examples`.
 2. **3 Built-in Rules Tools** (talk only to your local `nektar` daemon on `127.0.0.1`, paired with the 6 Memory MCP tools `remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`):
    - `nektar_rules` — list or inspect Rules, save structured facts and deterministic rules across `public` / `working_memory` zones, or export scoped `.zip` snapshots.
-   - `nektar_adjudicate` — check 1..32 questions at once (`PROVEN` / `DENIED` / `UNPROVABLE`) with offline-verifiable receipts.
-   - `nektar_verify` — verify any `nektarr1.*` receipt token, PR proof Markdown block, `.receipt.json` file, or offline `.zip` Rules snapshot.
+   - `nektar_adjudicate` — check 1..32 questions at once (`PROVEN` / `DENIED` / `UNPROVABLE`) with offline-verifiable proofs.
+   - `nektar_verify` — verify any `nektarr1.*` proof token, PR proof Markdown block, `.receipt.json` file, or offline `.zip` Rules snapshot.
 3. **Human Approval Before Spending:**
    - Any call that pays for external Rules, timestamps directly on Bitcoin (BSV), publishes/revokes an offer, or rotates keys asks for your approval first (and fails closed in unattended or cron runs).
    - Optionally arm the strict `pre_tool_call` gate so every tool call is checked against your rules before it runs.
-4. **Fake-Receipt Blocker:**
-   - Before any reply reaches you, the plugin checks every `nektarr1.*` receipt token and `/verify` link against your local Nektar engine. If the AI ever invents a fake receipt or broken link, it is stripped automatically.
+4. **Fake-Proof Blocker:**
+   - Before any reply reaches you, the plugin checks every `nektarr1.*` proof token and `/verify` link against your local Nektar engine. If the AI ever invents a fake proof or broken link, it is stripped automatically.
 5. **Fast Local Context:**
    - Automatically attaches `Public` + `Working Memory` Rules schemas (never `Locked Vault` secrets) when you mention a local Space so the agent answers in fewer turns.
 
@@ -51,12 +51,12 @@ One install (`hermes plugins install kryptokrates/nektar-hermes --enable`) gives
 | Before a spend or chain action | Any paid external Rules query, direct BSV timestamp, public Hub publish/revoke, or key rotation asks for your approval first (`rule_key` scoped per offer/action) and fails closed in unattended or cron runs. |
 | Before a tool runs (optional strict gate) | Once armed with a local credential, every tool call is checked synchronously against your Nektar rules before it executes. |
 | Before the model replies (`pre_llm_call`) | When you mention saved local Rules, their schema (`Public` + `Working Memory`, never `Locked Vault` secrets) is attached automatically so the agent needs fewer turns. |
-| Before you see a reply (`transform_llm_output`) | Every `nektarr1.*` receipt token and `/verify` link in the model's reply is cryptographically verified against your local Nektar engine; fabricated or invalid receipts are stripped automatically. |
+| Before you see a reply (`transform_llm_output`) | Every `nektarr1.*` proof token and `/verify` link in the model's reply is cryptographically verified against your local Nektar engine; fabricated or invalid proofs are stripped automatically. |
 
 ## What to Know Before You Install
 
 - **Mainnet funds & safety:** Paid queries to other people's Live Oracles and direct on-chain timestamps on the `main` network spend real Bitcoin (BSV) satoshis (free sponsored timestamps are also available when your wallet is empty). Every action that can spend money, write to the blockchain, publish an offer, or rotate keys asks for your approval first and is blocked in unattended or cron runs.
-- **Network traffic:** The plugin itself only talks to your own machine (`127.0.0.1` / `localhost`). The local `nektar` binary connects to `https://overlay.nektar.run` and `https://overlay2.nektar.run` for Rules discovery and timestamps, and verifies `nektarr1.*` receipts, `.receipt.json` bundles, and `.zip` Memory-Packs 100% offline via local `/v1/verify` or the local Nektar app.
+- **Network traffic:** The plugin itself only talks to your own machine (`127.0.0.1` / `localhost`). The local `nektar` binary connects to `https://overlay.nektar.run` and `https://overlay2.nektar.run` for Rules discovery and timestamps, and verifies `nektarr1.*` proofs, `.receipt.json` bundles, and `.zip` Memory-Packs 100% offline via local `/v1/verify` or the local Nektar app.
 - **Local processes & credentials:** Optionally invokes your local `nektar` binary for tool gating using a minimal environment that never includes your Hermes LLM API keys. Reads/writes only `~/.hermes/nektar.json`, `~/.hermes/state/nektar-gate.jsonl`, `~/.nektar/`, and `~/.config/nektar/creds/hermes.cred.json`. Never reads Hermes `auth.json` or `.env`.
 - **No self-updater, no telemetry:** Updates arrive only through Hermes plugin updates (`hermes plugins update nektar`). Optional Docker usage in `install.mjs` is pinned by exact `@sha256:` image digest (never `:latest`).
 - **Works with any memory provider:** Pure standalone plugin — works alongside built-in Hermes memory and connects to your local `nektar-memory` (`:18422`).

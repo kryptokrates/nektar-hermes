@@ -60,8 +60,8 @@ RECEIPT_INTEGRITY_PROMPT = (
     "`:le/:lt/:ge/:gt`) or crypto/Datalog jargon (`Mangle`, `Horn clauses`, `CLKA`, `GGM`, `PolicyDAG`, "
     "`ABox`, `RulesRoot`) unless the user asks for internals. NEVER claim Nektar uses 'zero-knowledge' or "
     "'ZK-SNARKs' — Nektar uses tiered encryption and cryptographic selective disclosure.\n"
-    "2. RECEIPT INTEGRITY: NEVER invent, guess, or alter any `nektarr1.*` receipt token or `/v1/verify/` URL. "
-    "Copy `receiptToken` and `verifyUrl` verbatim from tool results (outbound receipts are cryptographically "
+    "2. PROOF INTEGRITY: NEVER invent, guess, or alter any `nektarr1.*` proof token or `/v1/verify/` URL. "
+    "Copy `receiptToken` and `verifyUrl` verbatim from tool results (outbound proofs are cryptographically "
     "verified before delivery). When reporting a check, show both the exact `nektarr1.*` token and `[Verify](verifyUrl)`.\n"
     "3. DISCOVERY & LISTING: Use `nektar_rules(action='list')` for local Rules and "
     "`nektar_rules(action='discover_offers')` (without `hubUrl`) for public expert Rules on Nektar Mainnet "
@@ -76,7 +76,7 @@ RECEIPT_INTEGRITY_PROMPT = (
     "`queryFacts: ['input_amount(60)']`. Whenever a Public-zone `forbid_*`/`prohibit_*` rule exists, ALWAYS pass "
     "`prohibitionQueryAtom` alongside `queryAtom` so prohibited cases return `DENIED` instead of `UNPROVABLE`. "
     "Batch >=2 checks in one call via `queries: [...]`.\n"
-    "5. COMPACT VERDICTS: Present multi-case checks as a concise table (`Case | Verdict | Receipt & Link`).\n"
+    "5. COMPACT VERDICTS: Present multi-case checks as a concise table (`Case | Verdict | Proof & Link`).\n"
     "6. ROUTING (MEMORY FRAGMENTS VS RULES): Use Nektar Memory tools (`remember`, `recall`, `groundedAnswer`, "
     "`spaces`, `hygiene`, `handoff`) for immutable, hash-addressed **Memory Fragments** (`space#seq`, `HDP`, "
     "`Refines`/`supersedes` DAG edges, drift checks, PR proofs, and handoffs). Use Nektar Rules tools "
@@ -228,7 +228,7 @@ def verify_receipt_token(
 ) -> ReceiptVerifyResult:
     tok = _clean_extracted_token(token)
     if not tok or not _VALID_TOKEN_FORMAT.match(tok):
-        return ReceiptVerifyResult(token=tok or token, ok=False, verdict="red", reason="malformed receipt token", source="format")
+        return ReceiptVerifyResult(token=tok or token, ok=False, verdict="red", reason="malformed proof token", source="format")
 
     base_url, bearer_token = discover_loopback_daemon(cfg)
     if not base_url or not _is_loopback_url(base_url):
@@ -243,7 +243,7 @@ def verify_receipt_token(
                 token=tok,
                 ok=False,
                 verdict="red",
-                reason="refusing non-loopback server_url for receipt verification",
+                reason="refusing non-loopback server_url for proof verification",
                 source="loopback-guard",
             )
         return cli_res
@@ -364,9 +364,9 @@ def guard_llm_output(
         sentinel = f"\x00NEKTAR_BLOCKED_{idx}\x00"
         short = _short_token_label(res.token)
         if kind == "link":
-            replacement = f"[BLOCKED: unverified receipt link removed (`{short}` — {res.reason})]"
+            replacement = f"[BLOCKED: unverified proof link removed (`{short}` — {res.reason})]"
         else:
-            replacement = f"[BLOCKED: unverified receipt removed (`{short}` — {res.reason})]"
+            replacement = f"[BLOCKED: unverified proof removed (`{short}` — {res.reason})]"
         placeholders[sentinel] = replacement
         return sentinel
 
@@ -404,9 +404,9 @@ def guard_llm_output(
     )
     warning_banner = (
         "\n\n---\n"
-        "> ⛔ **Nektar Outbound Guard — Unverified or fabricated receipt blocked**\n"
-        "> The model referenced a receipt token or verification link that **failed** "
-        "cryptographic verification against Nektar. Invalid receipts and links were stripped "
+        "> ⛔ **Nektar Outbound Guard — Unverified or fabricated proof blocked**\n"
+        "> The model referenced a proof token or verification link that **failed** "
+        "cryptographic verification against Nektar. Invalid proofs and links were stripped "
         "automatically before display:\n"
         f"{bullet_lines}\n"
     )

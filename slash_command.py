@@ -129,14 +129,14 @@ def _format_help() -> str:
         "- `/nektar handoff` — Generate a compact, secret-safe context packet to switch agents mid-task\n"
         "- `/nektar undo` — Cancel a recent auto-saved memory inside the 5-minute pre-anchor window\n"
         "- `/nektar list` *(alias: `bücher`)* — List your saved local Rules & connected Memory Spaces\n"
-        "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a receipt token offline\n"
+        "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a proof token offline\n"
         "- `/nektar share [nektarr1...]` — Save a signed offline `.zip` proof bundle or standalone `.receipt.json` file\n"
         "- `/nektar connect` — Link local `nektar-memory` MCP (`:18422`) with zero duplicate tools\n"
         "- `/nektar sync` — Multi-device real-time sync (`sync pair`, `sync join <code...>`, `sync now`, `sync revoke <device>`)\n"
         "- `/nektar hubs` *(alias: `experten`)* — Discover public expert Rules on Nektar Hubs\n"
         "- `/nektar start` · `/nektar doctor` — Start the local daemon or run a full health check\n"
         "- `/nektar examples` — Everyday chat prompts for notes, `[!LOCK]` secrets, and Rules\n\n"
-        "To create rules, check actions with receipts, or save notes, just ask directly in normal chat."
+        "To create rules, check actions with proofs, or save notes, just ask directly in normal chat."
     )
 
 
@@ -144,10 +144,10 @@ def _format_examples() -> str:
     return (
         "**Everyday Nektar chat examples** *(just type these normally in chat — no `/nektar` prefix needed):*\n"
         '1. **Save a rule:** *"Save a vacation rule in Nektar: max 150 Euro per day, and gambling is strictly forbidden."*\n'
-        '2. **Check with receipt:** *"Can I pay 60 Euro for dinner today, and what about 20 Euro at a casino? Check with Nektar."*\n'
+        '2. **Check with proof:** *"Can I pay 60 Euro for dinner today, and what about 20 Euro at a casino? Check with Nektar."*\n'
         '3. **Consult a public expert:** *"Find medical or outdoor experts on Nektar Hubs and check my case."*\n'
         '4. **Share your own Rules:** *"Publish my vacation rules on Nektar for 10 sats per question."*\n\n'
-        "Tip: Run `/nektar verify <nektarr1...>` anytime to verify a receipt instantly."
+        "Tip: Run `/nektar verify <nektarr1...>` anytime to verify a proof instantly."
     )
 
 
@@ -593,12 +593,12 @@ def _cmd_fragment(ref_arg: str, cfg: dict[str, Any]) -> str:
         lines.append(f"- **Content:** {_fmt_fragment_snippet(root.get('text'), max_len=400)}")
     lines.append(
         f"- **Links:** {len(ancestors)} ancestor(s) · {len(descendants)} descendant(s) · "
-        f"{len(edges)} edge(s) · {len(receipts)} receipt(s) · {len(backlinks)} backlink(s)"
+        f"{len(edges)} edge(s) · {len(receipts)} proof(s) · {len(backlinks)} backlink(s)"
     )
     if receipts:
         shown_receipts = ", ".join(_fmt_receipt_entry(r) for r in receipts[:5])
         extra = f" *(+{len(receipts) - 5} more)*" if len(receipts) > 5 else ""
-        lines.append(f"- **Receipts:** {shown_receipts}{extra}")
+        lines.append(f"- **Proofs:** {shown_receipts}{extra}")
     lines.append(f"Inspect more: `/nektar lineage {root_space}#{root_seq}` · `/nektar backlinks {root_space}#{root_seq}`")
     return "\n".join(lines)
 
@@ -647,7 +647,7 @@ def _cmd_lineage(ref_arg: str, cfg: dict[str, Any]) -> str:
             lines.append(f"  *(… and {len(edges) - max_nodes} more)*")
     if receipts:
         max_receipts = 10
-        lines.append(f"- **Receipts ({len(receipts)}):** " + ", ".join(_fmt_receipt_entry(r) for r in receipts[:max_receipts]))
+        lines.append(f"- **Proofs ({len(receipts)}):** " + ", ".join(_fmt_receipt_entry(r) for r in receipts[:max_receipts]))
         if len(receipts) > max_receipts:
             lines.append(f"  *(… and {len(receipts) - max_receipts} more)*")
     return "\n".join(lines)
@@ -691,7 +691,7 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
         base_url, _ = discover_loopback_daemon(cfg)
         inspect_line = f"- **Inspect locally:** {base_url}/v1/verify/{res.token}\n" if base_url else ""
         return (
-            f"**Receipt Verification: {badge}**\n"
+            f"**Proof Verification: {badge}**\n"
             f"- **Token:** `{res.token}`\n"
             f"- **Reason:** {res.reason}\n"
             f"{inspect_line}"
@@ -699,7 +699,7 @@ def _cmd_verify(token_arg: str, cfg: dict[str, Any], env_fn: Optional[Callable[[
             "_Note: Proofs show a record was committed, unaltered, and derivable from the locked Rules — not that external facts are objectively true._"
         )
     return (
-        f"**Receipt Verification: INVALID ({res.verdict.upper()})**\n"
+        f"**Proof Verification: INVALID ({res.verdict.upper()})**\n"
         f"- **Token:** `{res.token}`\n"
         f"- **Reason:** {res.reason}"
     )
@@ -854,7 +854,7 @@ def _cmd_share(
     raw = call_nektar_get(f"/v1/verify/{quote(tok, safe='')}?format=bundle", cfg, timeout_s=10.0)
     data = _parse_json_dict(raw)
     if not data or data.get("ok") is False or data.get("error"):
-        return f"Could not export shareable proof for `{tok}`: {(data or {}).get('error') or 'receipt not found locally'}"
+        return f"Could not export shareable proof for `{tok}`: {(data or {}).get('error') or 'proof not found locally'}"
     formatted = json.dumps(data, indent=2, ensure_ascii=False)
     safe_slug = re.sub(r"[^A-Za-z0-9_-]", "", tok[len(_TOKEN_PREFIX):])[:20] or "receipt"
     out_dir = Path.home() / ".nektar" / "shared"
@@ -1389,7 +1389,7 @@ def register_nektar_command(
     reg(
         "nektar",
         _handler,
-        description="Nektar Rules, Memory, Proof Cards, Sync & Receipts (status | rules | protect | ask | fragment | lineage | backlinks | proof | handoff | list | verify)",
+        description="Nektar Rules, Memory, Sync & Proofs (status | rules | protect | ask | fragment | lineage | backlinks | proof | handoff | list | verify)",
         args_hint="[status|rules|protect|ask <query>|fragment <space#seq>|lineage <space#seq>|backlinks <space#seq>|proof|handoff|undo|list|sync|verify <nektarr1...>]",
         argument_mode="mixed",
     )
