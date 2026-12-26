@@ -663,8 +663,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "rules",
         "timeout_s": 45.0,
         "description": (
-            "List and inspect local Nektar Rules by space (action=list|schema|state|transitions|export_json), "
-            "or save structured facts and deterministic rules (action=add_facts|add_rules) across one-word Access Zones: "
+            "List and inspect local Nektar Policy Graph & AORG state by space (action=list|schema|state|transitions|export_json), "
+            "or commit structured facts and deterministic inference rules (action=add_facts|add_rules) across one-word Access Levels in the Access Lattice: "
             'zone="public" (safe to share & base bans), zone="context" (private AI context across local agents), or zone="vault".'
         ),
         "parameters": {
@@ -673,18 +673,18 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "action": {
                     "type": "string",
                     "enum": ["list", "status", "schema", "state", "transitions", "add_facts", "add_rules", "export_json", "discover_offers"],
-                    "description": "Rules operation (default: list, or add_facts/add_rules when atoms/rules are provided)",
+                    "description": "Policy Graph operation (default: list, or add_facts/add_rules when atoms/rules are provided)",
                 },
-                "space": {"type": "string", "description": "Space name (holds the Rules; default: default)"},
+                "space": {"type": "string", "description": "Space name (named AORG / Policy Graph partition; default: default)"},
                 "zone": {
                     "type": "string",
-                    "description": "Access Zone for add_facts or add_rules: public | context | vault (base bans always live in public)",
+                    "description": "Access Level in the Access Lattice for add_facts or add_rules: public | context | vault (base bans always live in public)",
                 },
                 "maxZone": {
                     "type": "string",
-                    "description": "Access Zone ceiling for schema or state: public | context | vault (context hides Vault secrets)",
+                    "description": "Access Level ceiling in the Access Lattice for schema or state: public | context | vault (context hides Vault secrets)",
                 },
-                "domain": {"type": "string", "description": "Optional topic group"},
+                "domain": {"type": "string", "description": "Optional ontological domain"},
                 "atoms": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -751,9 +751,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
                         },
                     },
                 },
-                "maxZone": {"type": "string", "description": "public | context | vault"},
-                "atAnchor": {"type": "integer", "description": "Past timestamp batch N for replay"},
-                "keyRing": {"type": "object", "description": "Optional scoped Handoff Key JSON"},
+                "maxZone": {"type": "string", "description": "Access Level ceiling: public | context | vault"},
+                "atAnchor": {"type": "integer", "description": "Past Memory Anchor batch N for Consensus-Time replay"},
+                "keyRing": {"type": "object", "description": "Optional scoped Clearance KeyRing JSON (Privilege-Level Seeds)"},
             },
         },
     },
@@ -762,8 +762,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "endpoint": "verify",
         "timeout_s": 20.0,
         "description": (
-            "Verify single or batched nektarr1.* / nektarp1.* proof tokens (across Memory spaces and Rules), "
-            "PR proof markdown blocks, standalone .receipt.json files, or offline signed JSON Rules snapshots."
+            "Verify single or batched nektarr1.* / nektarp1.* proof tokens (across Memory Spaces and Policy Graphs), "
+            "PR proof markdown blocks, standalone .receipt.json Reconstructive Certificates, or offline signed nektar-lawbook/json Policy Graph snapshots."
         ),
         "parameters": {
             "type": "object",
@@ -772,10 +772,10 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "token": {"type": "string", "description": "Single nektarr1.* or nektarp1.* proof token"},
                 "tokens": {"type": "array", "items": {"type": "string"}, "description": "Batch up to 32 tokens"},
                 "markdown": {"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* tokens"},
-                "bundle": {"type": "object", "description": "Standalone .receipt.json AuditBundle"},
-                "lawBookJson": {"type": "object", "description": "Signed nektar-lawbook/json Rules snapshot"},
-                "lawBookJsonPath": {"type": "string", "description": "Local .json path to a signed Rules snapshot"},
-                "queryAtom": {"type": "string", "description": "Optional queryAtom for offline JSON Rules replay"},
+                "bundle": {"type": "object", "description": "Standalone .receipt.json Reconstructive Certificate (AuditBundle)"},
+                "lawBookJson": {"type": "object", "description": "Signed nektar-lawbook/json Policy Graph snapshot"},
+                "lawBookJsonPath": {"type": "string", "description": "Local .json path to a signed Policy Graph snapshot"},
+                "queryAtom": {"type": "string", "description": "Optional queryAtom for offline Policy Graph replay"},
             },
         },
     },

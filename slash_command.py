@@ -80,7 +80,7 @@ _MENU_CHOICES: list[dict[str, str]] = [
     {"value": "vault", "label": "Vault Handles", "description": "List separated Vault secret handles & [!LOCK] refs (values hidden)"},
     {"value": "rules", "label": "Active Rules", "description": "Inspect active pre-tool rules in plain English"},
     {"value": "ask", "label": "Search Memory", "description": "Search verified agent fixes & notes (~10 ms, 0 LLM tokens)"},
-    {"value": "proof", "label": "Offline Proof Bundle", "description": "Export a signed offline proof bundle (verify in local Nektar app)"},
+    {"value": "proof", "label": "Delegated Graph Instance", "description": "Export a signed MemoryPacket JSON subgraph (verify offline)"},
     {"value": "handoff", "label": "Agent Handoff Packet", "description": "Build a compact secret-safe context packet to switch agents"},
     {"value": "list", "label": "Rules & Spaces", "description": "List local Rules & connected Memory Spaces"},
     {"value": "sync", "label": "Multi-device sync", "description": "Sync across laptops (0 sats, E2E encrypted)"},
@@ -130,13 +130,13 @@ def _format_help() -> str:
         "- `/nektar rules` — Read active Rules in plain English (`/nektar show <name>` for a specific Space)\n"
         "- `/nektar protect [status|on|off|strict|freeze <dir>|unfreeze]` — Inspect or control pre-tool Rules\n"
         "- `/nektar ask <query>` — Search verified agent fixes & notes (~10 ms)\n"
-        "- `/nektar fragment|lineage|backlinks <space#seq>` — Inspect a Memory Fragment, its lineage, or backlinks\n"
-        "- `/nektar proof` — Export your latest signed offline `.zip` proof bundle (verify in local Nektar app)\n"
+        "- `/nektar fragment|lineage|backlinks <space#seq>` — Inspect a Memory Fragment, its epistemic lineage, or backlinks\n"
+        "- `/nektar proof` — Export your latest signed Delegated Graph Instance (`MemoryPacket` JSON, verify offline)\n"
         "- `/nektar handoff` — Generate a compact, secret-safe context packet to switch agents mid-task\n"
         "- `/nektar undo` — Cancel a recent auto-saved memory inside the 5-minute pre-anchor window\n"
         "- `/nektar list` *(alias: `bücher`)* — List your saved local Rules & connected Memory Spaces\n"
-        "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a proof token offline\n"
-        "- `/nektar share [nektarr1...]` — Save a signed offline `.zip` proof bundle or standalone `.receipt.json` file\n"
+        "- `/nektar verify <nektarr1...>` *(or `/nektar nektarr1...`)* — Verify a Reconstructive Certificate offline\n"
+        "- `/nektar share [nektarr1...]` — Export a signed `MemoryPacket` JSON subgraph or standalone `.receipt.json` Reconstructive Certificate\n"
         "- `/nektar connect` — Link local `nektar-memory` MCP (`:18422`) with zero duplicate tools\n"
         "- `/nektar sync` — Multi-device real-time sync (`sync pair`, `sync join <code...>`, `sync now`, `sync revoke <device>`)\n"
         "- `/nektar hubs` *(alias: `experten`)* — Discover public expert Rules on Nektar Hubs\n"
@@ -505,16 +505,19 @@ def _cmd_hubs(cfg: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _access_zone_badge(tier_key: Any) -> str:
+def _access_level_badge(tier_key: Any) -> str:
     try:
         t = int(str(tier_key))
     except ValueError:
-        return f"Zone {tier_key}"
+        return f"Level {tier_key}"
     if t <= 0:
         return "Public"
     if t < 80:
         return "Context"
     return "Vault"
+
+
+_access_zone_badge = _access_level_badge
 
 
 def _cmd_show(name: str, cfg: dict[str, Any]) -> str:
@@ -741,7 +744,7 @@ def _cmd_fragment(ref_arg: str, cfg: dict[str, Any]) -> str:
     flag_suffix = f" *({' · '.join(flags)})*" if flags else ""
     lines = [
         f"**Fragment `{root_space}#{root_seq}`**{flag_suffix}",
-        f"- **Access Zone:** {zone}",
+        f"- **Access Level:** {zone}",
     ]
     meta_bits: list[str] = []
     if root.get("domain"):
@@ -991,11 +994,11 @@ def _cmd_proof_cli(
 ) -> str:
     out_dir = Path.home() / ".nektar" / "proofs"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_file = out_dir / "latest.zip"
+    out_file = out_dir / "latest.packet.json"
     ok, out = _run_local_nektar_cli(["share", "-out", str(out_file)], cfg, env_fn=env_fn, timeout_s=15.0)
     if ok:
         return (
-            f"**Signed Offline Proof Bundle Ready:** `{out_file}`\n"
+            f"**Signed Delegated Graph Instance (`MemoryPacket`) Ready:** `{out_file}`\n"
             f"- Open `{out_file}` in the local Nektar app or run `nektar verify \"{out_file}\"` 100% offline.\n"
             + (f"\n```text\n{out}\n```" if out else "")
         )
@@ -1031,7 +1034,7 @@ def _cmd_share(
             tok = "nektarr1." + tok.split(marker, 1)[1]
             break
     if not tok.startswith(_TOKEN_PREFIX):
-        return "Usage: `/nektar share` (for latest signed `.zip` proof bundle) or `/nektar share <nektarr1...>` (to export a standalone offline `.receipt.json` file)."
+        return "Usage: `/nektar share` (for latest signed `MemoryPacket` JSON) or `/nektar share <nektarr1...>` (to export a standalone offline `.receipt.json` Reconstructive Certificate)."
     base_url, _ = discover_loopback_daemon(cfg)
     if not base_url:
         return "Refusing non-loopback `server_url`. Nektar only talks to local `127.0.0.1` / `localhost`."
@@ -1046,7 +1049,7 @@ def _cmd_share(
     out_path = out_dir / f"{safe_slug}.receipt.json"
     out_path.write_text(formatted + "\n", encoding="utf-8")
     return (
-        "**Standalone Offline Proof Bundle Exported (zero server upload):**\n"
+        "**Standalone Reconstructive Certificate Exported (zero server upload):**\n"
         f"- **File:** `{out_path}` ({_fmt_bytes(len(formatted.encode('utf-8')))})\n"
         f"- **Verify 100% offline:** `nektar verify \"{out_path}\"`\n"
         f"- **Inspect locally:** `{base_url}/v1/verify/{tok}`\n\n"
@@ -1097,7 +1100,7 @@ def _cmd_doctor(cfg: dict[str, Any]) -> str:
             lines.append(f"- **Wallet:** OK ({bal:,} sats ready for paid Hub experts & direct anchors)")
         else:
             tip = f" — optional: `nektar wallet address --qr` ({fund_addr})" if fund_addr else ""
-            lines.append(f"- **Wallet:** 0 sats *(local rules, free sponsored timestamps & sync work at 0 sats{tip})*")
+            lines.append(f"- **Wallet:** 0 sats *(local rules, free sponsored Clock Anchoring & sync work at 0 sats{tip})*")
     if sync_st.get("paired"):
         p2p = sync_st.get("p2p") if isinstance(sync_st.get("p2p"), dict) else {}
         direct_cnt = int(p2p.get("connectedDirect") or 0)

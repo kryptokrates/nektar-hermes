@@ -1,9 +1,10 @@
-"""Nektar Outbound Receipt Glass Wall for Hermes Agent.
+"""Nektar Epistemic Minimalism Outbound Guard for Hermes Agent (arXiv:2506.13246v1 §4).
 
-Deterministically verifies every `nektarr1.*` receipt token and every Nektar verification URL
-(`/verify#<token>`, `/verify?r=<token>`, `/v1/verify/<token>`) referenced in an LLM reply
-BEFORE the reply is shown to the user or persisted to SQLite (via Hermes's `transform_llm_output`
-hook with `hold_stream=True`).
+Deterministically verifies every `nektarr1.*` Reconstructive Certificate token and every Nektar
+verification URL (`/verify#<token>`, `/verify?r=<token>`, `/v1/verify/<token>`) referenced in an
+LLM reply BEFORE the reply is shown to the user or persisted to SQLite (via Hermes's
+`transform_llm_output` hook with `hold_stream=True`). Any token lacking a valid Merkle / signature
+verification proof is discarded under §4 Epistemic Minimalism.
 
 Security invariants:
 1. Zero-trust against LLM hallucinations: never trusts a receipt string or verify link emitted by
@@ -59,7 +60,7 @@ RECEIPT_INTEGRITY_PROMPT = (
     "(`nektar_rules`, `nektar_adjudicate`, `nektar_verify`, `verdictPriceSats`, `queryAtom`, `queryFacts`, "
     "`:le/:lt/:ge/:gt`) or crypto/Datalog jargon (`Mangle`, `Horn clauses`, `CLKA`, `GGM`, `PolicyDAG`, "
     "`ABox`, `RulesRoot`) unless the user asks for internals. NEVER claim Nektar uses 'zero-knowledge' or "
-    "'ZK-SNARKs' — Nektar uses tiered encryption and cryptographic selective disclosure.\n"
+    "'ZK-SNARKs' — Nektar uses Access Lattice encryption and cryptographic selective disclosure.\n"
     "2. PROOF INTEGRITY: NEVER invent, guess, or alter any `nektarr1.*` proof token or `/v1/verify/` URL. "
     "Copy `receiptToken` and `verifyUrl` verbatim from tool results (outbound proofs are cryptographically "
     "verified before delivery). When reporting a check, show both the exact `nektarr1.*` token and `[Verify](verifyUrl)`.\n"
@@ -77,9 +78,9 @@ RECEIPT_INTEGRITY_PROMPT = (
     "`prohibitionQueryAtom` alongside `queryAtom` so prohibited cases return `DENIED` instead of `UNPROVABLE`. "
     "Batch >=2 checks in one call via `queries: [...]`.\n"
     "5. COMPACT VERDICTS: Present multi-case checks as a concise table (`Case | Verdict | Proof & Link`).\n"
-    "6. ROUTING (MEMORY FRAGMENTS VS RULES): Use Nektar Memory tools (`remember`, `recall`, `groundedAnswer`, "
+    "6. ROUTING (MEMORY FRAGMENTS VS POLICY GRAPH): Use Nektar Memory tools (`remember`, `recall`, `groundedAnswer`, "
     "`spaces`, `hygiene`, `handoff`) for immutable, hash-addressed **Memory Fragments** (`space#seq`, `HDP`, "
-    "`Refines`/`supersedes` DAG edges, drift checks, PR proofs, and handoffs). Use Nektar Rules tools "
+    "`Refines`/`supersedes` DAG edges, Contextual Drift checks, Reconstructive Certificates, and Delegated Graph Instances). Use Nektar Policy Graph tools "
     "(`nektar_rules`, `nektar_adjudicate`) ONLY for binding rules, bans, budgets, or formal `PROVEN`/`DENIED` checks. "
     "Verify any `nektarr1.*` token via `nektar_verify`.\n"
     "7. IMMUTABLE FRAGMENTS & `[!LOCK]` PRIVACY: Always cite fragments by `space#seq` (never assume files on disk "
@@ -257,8 +258,8 @@ def verify_receipt_token(
             return comp
         return primary
 
-    # Preferred authenticated loopback path: POST /v1/tools/verify verifies all local Access Zones
-    # (Public / Working Memory / Locked Vault), cached paid Buyer receipts, and connected nektar-memory receipts.
+    # Preferred authenticated loopback path: POST /v1/tools/verify verifies all local Access Levels
+    # in the Access Lattice (Public / Context / Vault), cached paid Buyer receipts, and connected nektar-memory receipts.
     if bearer_token:
         post_url = f"{base_url}/v1/tools/verify"
         post_body = json.dumps({"action": "token", "token": tok}).encode("utf-8")

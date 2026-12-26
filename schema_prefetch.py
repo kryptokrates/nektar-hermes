@@ -1,12 +1,12 @@
-"""Speculative Rules schema prefetcher for Hermes `pre_llm_call` hook.
+"""Speculative Policy Graph schema prefetcher for Hermes `pre_llm_call` hook.
 
 Eliminates an entire 8-12 s LLM introspection round-trip (`rules(action="schema")`) by matching
-known local Space Rules names in the incoming user message and fetching the compact,
-GGM-bounded Working Memory schema from loopback Nektar in ~5 ms BEFORE API Call #1.
+known local Space names in the incoming user message and fetching the compact,
+Access-Lattice-bounded Context schema from loopback Nektar in ~5 ms BEFORE API Call #1.
 
 Invariants:
-1. Strict GGM safety ceiling: automatic prefetch ALWAYS queries Working Memory (`Public` +
-   `Working Memory`) so `Locked Vault` private secrets are NEVER injected automatically into LLM context.
+1. Strict Access Lattice Clearance ceiling: automatic prefetch ALWAYS queries at most `Context` (`Public` +
+   `Context`) so `Vault` private secrets are NEVER injected automatically into LLM context.
 2. Zero KV-cache busting: returns `{"context": ...}` which Hermes appends strictly to the
    user message (never mutating the static cached system prompt prefix).
 3. Zero overhead on non-Nektar chats (< 0.2 ms): checks cached local shard names first; returns
